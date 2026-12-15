@@ -17,6 +17,7 @@ Every application folder is self-contained and follows the exact same 4-file bui
 | Folder | Output Binary | Description |
 |---|---|---|
 | [`flir_lepton/gui/`](flir_lepton/gui/README.md) | `bin/flir_thermal_gui` | **Open-Source Live Qt6/Qt5 FLIR Thermal Camera GUI** (`I2C1` CCI + `SPI3` Mode 3 VoSPI live screen display, hover °C/°F, FFC, PNG/BMP/CSV snapshot) |
+| [`serial_terminal_gui/`](serial_terminal_gui/README.md) | `bin/omni_serial_terminal` | **Open-Source Qt6/Qt5 STM32F4 HyperTerminal** (`USART1` TTL UART `K3` + `USART2` RS485 `J2`, menu/startup baud & parity setup, live keystrokes, HEX/ASCII, CRC, JSON macros & custom app hooks) |
 | [`flir_lepton/simple_sample/`](flir_lepton/simple_sample/Makefile) | `bin/flir_simple_sample` | Minimal FLIR Lepton starter (line-1 `OMNI_BOARD_IP` + optional `[IP]` / `--ip` override) |
 | [`flir_lepton/`](flir_lepton/Makefile) | `bin/flir_lepton_app` | Full FLIR Lepton 80×60 app (`I2C1` CCI + `SPI3` VoSPI CRC-16 + ANSI + PPM/BMP/CSV) |
 | [`mlx90640/simple_sample/`](mlx90640/simple_sample/Makefile) | `bin/mlx90640_simple_sample` | Minimal Melexis MLX90640 starter (line-1 `OMNI_BOARD_IP` + optional `[IP]` / `--ip` override) |

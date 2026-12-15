@@ -56,7 +56,7 @@ typedef enum {
 } omni_uart_stopbits_t;
 
 typedef struct {
-    uint32_t             baud_rate;  /* e.g. 9600, 19200, 38400, 57600, 115200, 921600, up to 6000000 */
+    uint32_t             baud_rate;  /* e.g. 9600, 19200, 38400, 57600, 115200, 921600, up to 6300000 (6.3 Mbps) */
     omni_uart_bits_t     data_bits;  /* OMNI_UART_BITS_8 or OMNI_UART_BITS_9 */
     omni_uart_stopbits_t stop_bits;  /* OMNI_UART_STOP_1 or OMNI_UART_STOP_2 */
     omni_uart_parity_t   parity;     /* OMNI_UART_PARITY_NONE / EVEN / ODD */

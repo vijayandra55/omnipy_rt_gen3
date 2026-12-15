@@ -29,7 +29,7 @@ APP_DIRS := \
 	peripherals/rs485 \
 	peripherals/rs232
 
-.PHONY: all lib clean jtag-gui flir-gui $(APP_DIRS)
+.PHONY: all lib clean jtag-gui flir-gui serial-gui $(APP_DIRS)
 
 all: lib $(APP_DIRS)
 
@@ -38,6 +38,9 @@ jtag-gui: lib
 
 flir-gui: lib
 	$(MAKE) -C flir_lepton/gui all
+
+serial-gui: lib
+	$(MAKE) -C serial_terminal_gui all
 
 lib:
 	$(MAKE) -C $(LIB_ROOT) static
