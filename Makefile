@@ -1,5 +1,5 @@
 # ============================================================================
-# OmniPy RT2 — Top-Level Convenience Makefile
+# OmniPy RT Gen3 (omnipy_rt_gen3) — Top-Level Convenience Makefile
 #
 # Common targets:
 #   make                  Build SDK library, all C PC apps, OpenOCD bridge, and JTAG tools

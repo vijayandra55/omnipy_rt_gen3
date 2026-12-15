@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a bug in OmniPy RT2 libraries, apps, or virtual board tools
+about: Report a bug in OmniPy RT Gen3 libraries, apps, or virtual board tools
 title: "[Bug] "
 labels: bug
 ---
@@ -13,7 +13,7 @@ labels: bug
 
 ## Environment
 - OS & Compiler (e.g., Ubuntu 24.04, GCC 13):
-- Target: [ ] Physical OmniPy RT2 / Gen3 hardware  [ ] Omnipy RT Emulator  [ ] Loopback / Host-only
+- Target: [ ] Physical OmniPy RT Gen3 hardware  [ ] Omnipy RT Emulator  [ ] Loopback / Host-only
 - Connection: [ ] Z-UDP  [ ] Z-TCP  [ ] USB-CDC  [ ] JLayer (`:15554`)
 
 ## Description

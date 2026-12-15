@@ -1,6 +1,6 @@
-# Contributing to OmniPy RT2
+# Contributing to OmniPy RT Gen3 (`omnipy_rt_gen3`)
 
-Thank you for your interest in contributing to **OmniPy RT2**!
+Thank you for your interest in contributing to **OmniPy RT Gen3**!
 
 ## Getting Started
 

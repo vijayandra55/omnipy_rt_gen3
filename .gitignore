@@ -1,5 +1,5 @@
 # ============================================================================
-# OmniPy RT2 — Git Ignore Rules
+# OmniPy RT Gen3 (omnipy_rt_gen3) — Git Ignore Rules
 # ============================================================================
 
 # Local downloaded Arm GNU Toolchain (installed via virtual_board/setup_tools.sh)

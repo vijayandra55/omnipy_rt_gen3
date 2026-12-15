@@ -1,15 +1,16 @@
-# OmniPy RT2 — Open-Source SDK, Applications & Virtual Board Suite
+# OmniPy RT Gen3 (`omnipy_rt_gen3`) — Open-Source SDK, Applications & Virtual Board Suite
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/vijayandra55/omnipy_rt_gen3/actions/workflows/ci.yml/badge.svg)](https://github.com/vijayandra55/omnipy_rt_gen3/actions/workflows/ci.yml)
 
-Free and open-source host SDK, PC applications, OpenOCD/GDB bridge, standalone JTAG/SWD mass programmer GUI, and embedded learning suite for **OmniPy RT2** hardware (fully compatible with **OmniPy Gen3** STM32F429 + ESP32 hardware and the **Omnipy RT** virtual emulator).
+Free and open-source host SDK, PC applications, OpenOCD/GDB bridge, standalone JTAG/SWD mass programmer GUI, and embedded learning suite for **OmniPy RT Gen3** (`STM32F429` + `ESP32`) hardware and the **Omnipy RT** virtual emulator.
 
 ---
 
 ## Repository Overview
 
 ```text
-omnipy-rt2/
+omnipy_rt_gen3/
 ├── user_transparent_lib/     # Zero-dependency C11/C++ host SDK (single #include "omni_transparent.h")
 ├── user_transparent_app/     # 18+ ready-to-build PC apps: OpenOCD/GDB bridge, Qt JTAG GUI, thermal & peripherals
 ├── virtual_board/            # Bare-metal STM32F429, FreeRTOS, MicroPython samples & Remote JTAG host tools
@@ -81,7 +82,7 @@ int main(void) {
         printf("Board: %s\n", ver);
 
     omni_usart1_open(dev, 115200, 8, 1, OMNI_UART_PARITY_NONE);
-    omni_usart1_write_str(dev, "Hello from OmniPy RT2!\r\n");
+    omni_usart1_write_str(dev, "Hello from OmniPy RT Gen3!\r\n");
 
     omni_dac1_wave_sine(dev, 1000.0f, 2.0f, 1.65f);
     omni_disconnect(dev);
@@ -139,7 +140,7 @@ See [`virtual_board/README.md`](virtual_board/README.md) and [`virtual_board/mic
 
 ## Hardware Compatibility
 
-- **OmniPy RT2 / OmniPy Gen3** (`STM32F429` 180 MHz Cortex-M4 + `ESP32-WROOM-32E` Wi-Fi + `W25Q128` 16 MB SPI Flash + 10A SPDT Relay + RS-485/OSDP + 50 Ω-protected JTAG/SWD/GPIO port)
+- **OmniPy RT Gen3** (`STM32F429` 180 MHz Cortex-M4 + `ESP32-WROOM-32E` Wi-Fi + `W25Q128` 16 MB SPI Flash + 10A SPDT Relay + RS-485/OSDP + 50 Ω-protected JTAG/SWD/GPIO port)
 - **Omnipy RT Emulator** (Android & PC QEMU virtual board — supports `OMNIPY WIFI` on `:15555` and `REMOTE JTAG` on `:15554` / `:3333` / `:4545`)
 
 ---
