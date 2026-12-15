@@ -8,11 +8,12 @@
 #   make apps             Build all 17 C user_transparent_app PC applications
 #   make openocd-bridge   Build user_transparent_app/jtag/omni_sjtag_openocd/omni_sjtag_bridge
 #   make jtag-gui         Build the Qt5/Qt6 JTAG/SWD Mass Programmer GUI
+#   make flir-gui         Build the Qt5/Qt6 FLIR Lepton Live Thermal Camera GUI (SPI3 + I2C1)
 #   make tools            Build virtual_board C++17 host tools (stm32_remote_jtag & cli_jtag)
 #   make clean            Remove all host build artifacts
 # ============================================================================
 
-.PHONY: all lib test apps openocd-bridge jtag-gui tools clean
+.PHONY: all lib test apps openocd-bridge jtag-gui flir-gui tools clean
 
 all: lib apps openocd-bridge tools
 
@@ -31,6 +32,9 @@ openocd-bridge: lib
 jtag-gui: lib
 	$(MAKE) -C user_transparent_app/jtag/omni_jtag_programmer_gui all
 
+flir-gui: lib
+	$(MAKE) -C user_transparent_app/flir_lepton/gui all
+
 tools:
 	$(MAKE) -C virtual_board/tools all
 	$(MAKE) -C virtual_board/cli_jtag all
@@ -40,5 +44,6 @@ clean:
 	$(MAKE) -C user_transparent_app clean
 	$(MAKE) -C user_transparent_app/jtag/omni_sjtag_openocd clean
 	$(MAKE) -C user_transparent_app/jtag/omni_jtag_programmer_gui clean
+	$(MAKE) -C user_transparent_app/flir_lepton/gui clean
 	$(MAKE) -C virtual_board/tools clean
 	$(MAKE) -C virtual_board/cli_jtag clean

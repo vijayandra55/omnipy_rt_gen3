@@ -34,16 +34,18 @@ jobs:
       - name: Build virtual_board C++17 host tools (stm32_remote_jtag & cli_jtag)
         run: make tools
 
-      - name: Syntax-check Python host utilities
+      - name: Syntax-check Python host utilities & tool installer
         run: |
+          bash -n tools/install_tools.sh
+          bash tools/install_tools.sh --check
           python3 -m py_compile \
             virtual_board/tools/stm32_remote_jtag.py \
             virtual_board/micropython_samples/run_mpy.py \
             virtual_board/flir_wifi_capture/wifi_bus.py \
             virtual_board/flir_wifi_capture/flir_capture.py
 
-  qt-jtag-programmer-gui:
-    name: Qt6 JTAG/SWD Mass Programmer GUI (Ubuntu)
+  qt-desktop-apps:
+    name: Qt6 Desktop Apps (JTAG Programmer & FLIR Thermal GUI)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -56,6 +58,16 @@ jobs:
 
       - name: Build Qt6 Mass Programmer GUI
         run: make jtag-gui
+
+      - name: Build & smoke-test Qt6 FLIR Thermal Camera GUI (qmake)
+        run: |
+          make flir-gui
+          QT_QPA_PLATFORM=offscreen ./user_transparent_app/flir_lepton/gui/bin/flir_thermal_gui --smoke-test
+
+      - name: Build Qt6 FLIR Thermal Camera GUI (CMake)
+        run: |
+          cmake -S user_transparent_app/flir_lepton/gui -B build_flir_cmake
+          cmake --build build_flir_cmake
 
   stm32-firmware-samples:
     name: STM32F429 Bare-Metal & FreeRTOS Samples (arm-none-eabi-gcc)

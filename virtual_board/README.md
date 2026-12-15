@@ -8,15 +8,20 @@ Welcome to the **OmniPy STM32F429 End-User SDK** — a self-contained C / RTOS s
 
 ---
 
-## First-Time Setup (Zero-Root Local Install)
+## First-Time Setup (Zero-Root / Zero-Admin Local Install — Linux, macOS & Windows)
 
 New to ARM GCC? Read **[README.tools](README.tools)** or simply run:
 
-```bash
-source setup_tools.sh
-```
+- **Linux / macOS:**
+  ```bash
+  source setup_tools.sh
+  ```
+- **Windows (Command Prompt / PowerShell):**
+  ```bat
+  setup_tools.bat
+  ```
 
-This single command downloads the official open-source **Arm GNU Toolchain (`arm-none-eabi-gcc`)** locally into `./toolchain/arm-gnu-toolchain/`, builds the open-source native C++ JTAG utilities (`./tools/bin/stm32_remote_jtag` and `./cli_jtag/bin/cli_jtag`), and configures your shell `PATH` — without `sudo` or modifying your system!
+This single command downloads the official open-source **Arm GNU Toolchain (`arm-none-eabi-gcc`)** locally into `./toolchain/arm-gnu-toolchain/` (and builds the native C++ JTAG utilities on Linux/macOS) — without `sudo` or Administrator rights! On Windows, `freertos_led_relay_buzzer/` includes native `compile.bat`, `program.bat`, `run.bat`, and `run_debug.bat` scripts so you can compile and flash FreeRTOS straight to the **Omnipy RT Android Emulator** with zero WSL or `make` required.
 
 ---
 

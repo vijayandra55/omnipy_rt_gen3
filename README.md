@@ -11,6 +11,7 @@ Free and open-source host SDK, PC applications, OpenOCD/GDB bridge, standalone J
 
 ```text
 omnipy_rt_gen3/
+├── tools/                    # One-command tool installers for Linux/macOS (install_tools.sh) & Windows (install_tools.bat)
 ├── user_transparent_lib/     # Zero-dependency C11/C++ host SDK (single #include "omni_transparent.h")
 ├── user_transparent_app/     # 18+ ready-to-build PC apps: OpenOCD/GDB bridge, Qt JTAG GUI, thermal & peripherals
 ├── virtual_board/            # Bare-metal STM32F429, FreeRTOS, MicroPython samples & Remote JTAG host tools
@@ -23,21 +24,29 @@ omnipy_rt_gen3/
 
 | Package | Description | Key Highlights |
 |---|---|---|
+| **[`tools/`](tools/README.md)** | Cross-platform one-command tool installers (`install_tools.sh`, `install_tools.bat`) | Installs C/C++ toolchain, CMake, Python 3, Arm GNU Toolchain (`arm-none-eabi-gcc`), OpenOCD, GDB, ST-LINK tools, Qt6 (`qmake6`), and Linux USB-CDC permissions |
 | **[`user_transparent_lib/`](user_transparent_lib/README.md)** | Zero-dependency C11 (C++ compatible) host SDK over Wi-Fi **Z-Protocol (UDP/TCP `:15555`)** and **USB-CDC** | Single header `#include "omni_transparent.h"` covering `USART1` TTL UART, `USART2` RS-485/OSDP, `SPI3`/`SPI4`, `I2C1`/`I2C2`, `ADC1`/`ADC2`, `DAC1`/`DAC2` (discrete + TIM6 DDS), `Relay K1`, `GPIO`, `Wiegand`, `JTAG`/`SWD`/`SJTAG`, and `JLayer v1`; Makefile + CMake + loopback unit/integration suite |
-| **[`user_transparent_app/`](user_transparent_app/README.md)** | Ready-to-build PC applications built on `user_transparent_lib` | **OpenOCD 0.12 / GDB bridge** (`jtag/omni_sjtag_openocd/`), **Qt5/Qt6 SPI-Flash Vault Mass Programmer GUI** (`jtag/omni_jtag_programmer_gui/`), **STM32F4 / nRF52 / RISC-V / Generic JTAG** programmers, **FLIR Lepton (80×60)** & **Melexis MLX90640 (32×24)** thermal apps, and **9 peripheral CLI tools** (ADC, DAC, LED, GPIO, I2C, SPI, UART, RS-485/OSDP, RS-232) |
-| **[`virtual_board/`](virtual_board/README.md)** | End-user learning & virtual-board SDK (works with physical hardware or the **Omnipy RT** Android/PC emulator) | **MicroPython samples** (`led`, `relay`, `buzzer`, `ttl_uart`, `rs485`, `spi`, `i2c`, `adc`, `dac`, `dac_siggen`, `nrf24l01`, `jtag`) + `run_mpy.py` uploader, **Python Wi-Fi FLIR capture**, **C++17 Remote JTAG & LQFP-100 Boundary Scan CLIs** (`tools/`, `cli_jtag/`), **Bare-Metal** (`led_blink/`, `led_relay_buzzer/`), and **FreeRTOS V10.3.1** (`freertos_led_relay_buzzer/`) firmware projects |
+| **[`user_transparent_app/`](user_transparent_app/README.md)** | Ready-to-build PC applications built on `user_transparent_lib` | **Live FLIR Lepton Qt6/Qt5 Thermal Camera GUI** (`flir_lepton/gui/`, SPI3 + I2C1), **OpenOCD 0.12 / GDB bridge** (`jtag/omni_sjtag_openocd/`), **Qt5/Qt6 SPI-Flash Vault Mass Programmer GUI** (`jtag/omni_jtag_programmer_gui/`), **STM32F4 / nRF52 / RISC-V / Generic JTAG** programmers, **FLIR Lepton** & **MLX90640** CLI apps, and **9 peripheral CLI tools** |
+| **[`virtual_board/`](virtual_board/README.md)** | End-user learning & virtual-board SDK (works with physical hardware or the **Omnipy RT** Android/PC emulator on Linux & Windows) | Portable zero-admin Arm GNU Toolchain installers (`setup_tools.sh` / `setup_tools.bat`), **FreeRTOS V10.3.1** (`freertos_led_relay_buzzer/` with `.sh` & `.bat` runners), **Bare-Metal** (`led_blink/`, `led_relay_buzzer/`), **MicroPython samples** + `run_mpy.py`, **Python Wi-Fi FLIR capture**, and **C++17 Remote JTAG / Boundary Scan CLIs** |
+
+---
+
+## Tools Setup (`tools/`)
+
+Install **all** required tools (GCC/G++, GNU Make, CMake, Python 3, Arm GNU Toolchain, OpenOCD, GDB, ST-LINK tools, and Qt6) with a single script — see [`tools/README.md`](tools/README.md) for options (`--build`, `--no-qt`, `--no-arm`, `--check`):
+
+- **Linux (Ubuntu / Debian / Fedora / Arch / openSUSE) & macOS:**
+  ```bash
+  ./tools/install_tools.sh
+  ```
+- **Windows 10 / 11 (Command Prompt or PowerShell):**
+  ```bat
+  tools\install_tools.bat
+  ```
 
 ---
 
 ## Quick Start (No Hardware Required to Build & Test)
-
-### Prerequisites (Linux / Ubuntu / Debian)
-```bash
-sudo apt-get update
-sudo apt-get install -y build-essential cmake python3
-# Optional, for the Qt5/Qt6 JTAG Mass Programmer GUI:
-sudo apt-get install -y qt6-base-dev   # or qtbase5-dev
-```
 
 ### Build & Run Tests from the Repository Root
 ```bash
@@ -53,7 +62,10 @@ make openocd-bridge
 # 4. Build the C++17 Remote JTAG & Boundary Scan host utilities (virtual_board/tools & cli_jtag)
 make tools
 
-# 5. Optional: Build the Qt5/Qt6 JTAG/SWD Mass Programmer & SPI Flash Vault GUI
+# 5. Build the open-source Qt6/Qt5 Live FLIR Thermal Camera GUI (SPI3 + I2C1)
+make flir-gui
+
+# 6. Build the Qt6/Qt5 JTAG/SWD Mass Programmer & SPI Flash Vault GUI
 make jtag-gui
 ```
 
@@ -119,16 +131,33 @@ See [`user_transparent_app/jtag/README.md`](user_transparent_app/jtag/README.md)
 
 ![OmniPy Board-to-Board JTAG/SWD Wiring](user_transparent_app/jtag/omnipy_board_to_board_jtag_wiring.png)
 
-### 4. Bare-Metal STM32F429, FreeRTOS & MicroPython (`virtual_board`)
-Install the local open-source **Arm GNU Toolchain (`arm-none-eabi-gcc`)** without `sudo` and build the bare-metal or FreeRTOS V10.3.1 projects:
+### 4. Open-Source Live FLIR Lepton Thermal Camera GUI (`flir_lepton/gui`)
+Streams live `80×60` thermal video to your screen using `user_transparent_lib`'s **STM32 `I2C1` (CCI @ `0x2A`)** and **STM32 `SPI3` (Mode 3 VoSPI + CRC-16)** libraries, with interactive hover temperature readout, MAX/MIN/Center crosshairs, FFC trigger, 4 palettes, and PNG/BMP/CSV snapshots:
 ```bash
-cd virtual_board
-source setup_tools.sh
-
-cd freertos_led_relay_buzzer
-make
-make jtag_program JTAG_HOST=<board-or-emulator-ip>
+make flir-gui
+./user_transparent_app/flir_lepton/gui/bin/flir_thermal_gui --connect zudp://192.168.0.213:15555
 ```
+See [`user_transparent_app/flir_lepton/gui/README.md`](user_transparent_app/flir_lepton/gui/README.md) (supports Linux `make` and cross-platform Windows/Linux `cmake`).
+
+### 5. Virtual Android Emulator FreeRTOS, Bare-Metal & MicroPython (`virtual_board`)
+Download the open-source **Arm GNU Toolchain (`arm-none-eabi-gcc`)** locally (zero root/admin required) and flash **FreeRTOS V10.3.1** directly over Wi-Fi (`:15554`) to the **Omnipy RT Android Emulator** (**Pos 2: `REMOTE JTAG`**):
+
+- **Linux / macOS:**
+  ```bash
+  cd virtual_board
+  source setup_tools.sh
+  cd freertos_led_relay_buzzer
+  ./compile.sh
+  ./run.sh <android-emulator-ip>
+  ```
+- **Windows (Command Prompt / PowerShell — no WSL or Make required):**
+  ```bat
+  cd virtual_board
+  setup_tools.bat
+  cd freertos_led_relay_buzzer
+  compile.bat
+  run.bat <android-emulator-ip>
+  ```
 Or run MicroPython samples directly over Wi-Fi / USB-CDC:
 ```bash
 cd virtual_board/micropython_samples
