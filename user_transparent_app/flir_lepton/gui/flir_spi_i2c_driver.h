@@ -47,6 +47,10 @@ typedef struct {
     size_t         i2c_addr_count;
     uint32_t       frame_counter;
     bool           needs_vospi_resync;
+    uint16_t       accum_rows[OMNI_FLIR_HEIGHT][OMNI_FLIR_WIDTH];
+    bool           accum_seen[OMNI_FLIR_HEIGHT];
+    size_t         accum_count;
+    uint32_t       fw_pull_backoff;
 } flir_drv_t;
 
 typedef struct {

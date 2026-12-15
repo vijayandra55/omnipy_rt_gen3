@@ -2,13 +2,29 @@
 # RISC-V (Debug Spec 0.13) JTAG Programmer — Makefile (cli config.opt/inc/src style)
 # ============================================================================
 
-CPP       = g++
-CC        = gcc
-RM        = rm
+CPP       ?= g++
+CC        ?= gcc
+RM        ?= rm
+
+# Cross-platform target OS detection (native Windows/Linux & MinGW cross-compile)
+TARGET_MACHINE := $(shell $(CC) -dumpmachine 2>/dev/null)
+ifeq ($(strip $(TARGET_MACHINE)),)
+  ifeq ($(OS),Windows_NT)
+    IS_WINDOWS := 1
+  endif
+else ifneq (,$(findstring mingw,$(TARGET_MACHINE))$(findstring msys,$(TARGET_MACHINE))$(findstring cygwin,$(TARGET_MACHINE))$(findstring windows,$(TARGET_MACHINE)))
+  IS_WINDOWS := 1
+endif
+
+ifeq ($(IS_WINDOWS),1)
+  EXE_EXT := .exe
+else
+  EXE_EXT :=
+endif
 
 OUTDIR    = bin
 OUTPUT    = riscv_programmer
-TARGET    = $(OUTDIR)/$(OUTPUT)
+TARGET    = $(OUTDIR)/$(OUTPUT)$(EXE_EXT)
 
 include config.opt
 include config.inc
@@ -18,8 +34,13 @@ MSG_COMPILING := Now compiling
 MSG_LINKING   := Linking
 MSG_CLEANING  := Cleaning
 
-CF1       = -O2 -Wall -Wextra -Werror -std=c11 -pthread
-CPPF1     = -O2 -Wall -Wextra -Werror -std=gnu++17 -pthread
+ifeq ($(IS_WINDOWS),1)
+  CF1       = -O2 -Wall -Wextra -Werror -std=c11
+  CPPF1     = -O2 -Wall -Wextra -Werror -std=gnu++17
+else
+  CF1       = -O2 -Wall -Wextra -Werror -std=c11 -pthread
+  CPPF1     = -O2 -Wall -Wextra -Werror -std=gnu++17 -pthread
+endif
 LINKER    = $(if $(strip $(CPP_SRC)),$(CPP),$(CC))
 
 ####################################################################

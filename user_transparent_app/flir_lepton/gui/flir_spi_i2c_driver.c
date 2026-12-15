@@ -137,12 +137,39 @@ static size_t read_vospi_frame_spi3(flir_drv_t *drv,
         }
     }
 
-    if (valid_rows < OMNI_FLIR_HEIGHT) {
+    if (valid_rows == 0U && crc_errs > 0U) {
         drv->needs_vospi_resync = true;
     }
     if (out_crc_errs) *out_crc_errs = crc_errs;
     if (out_discards) *out_discards = discards;
     return valid_rows;
+}
+
+static void fill_frame_from_rows(const uint16_t rows[OMNI_FLIR_HEIGHT][OMNI_FLIR_WIDTH],
+                                 const bool seen[OMNI_FLIR_HEIGHT],
+                                 uint16_t out_pixels[OMNI_FLIR_WIDTH * OMNI_FLIR_HEIGHT])
+{
+    for (size_t y = 0; y < OMNI_FLIR_HEIGHT; y++) {
+        size_t src_y = y;
+        if (!seen[src_y]) {
+            /* Nearest captured row so partial SPI3 captures render smoothly */
+            size_t best = OMNI_FLIR_HEIGHT;
+            size_t best_dist = OMNI_FLIR_HEIGHT + 1U;
+            for (size_t ry = 0; ry < OMNI_FLIR_HEIGHT; ry++) {
+                if (!seen[ry]) continue;
+                size_t d = (ry > y) ? (ry - y) : (y - ry);
+                if (d < best_dist) {
+                    best_dist = d;
+                    best = ry;
+                }
+            }
+            src_y = best;
+        }
+        for (size_t x = 0; x < OMNI_FLIR_WIDTH; x++) {
+            out_pixels[y * OMNI_FLIR_WIDTH + x] =
+                (src_y < OMNI_FLIR_HEIGHT) ? rows[src_y][x] : 30000U;
+        }
+    }
 }
 
 omni_status_t flir_drv_scan_i2c1(flir_drv_t *drv)
@@ -241,35 +268,45 @@ omni_status_t flir_drv_capture_frame(flir_drv_t *drv,
     out->aux_temp_c = drv->aux_temp_c;
 
     bool have_frame = false;
+    size_t spi_got_now = 0U;
 
     /* Path A: Direct STM32 SPI3 VoSPI packet capture */
     if (drv->spi3_ready && (mode == FLIR_CAPTURE_AUTO || mode == FLIR_CAPTURE_SPI3_ONLY)) {
         uint16_t spi_rows[OMNI_FLIR_HEIGHT][OMNI_FLIR_WIDTH];
         bool     seen[OMNI_FLIR_HEIGHT];
-        int      max_reads = (mode == FLIR_CAPTURE_SPI3_ONLY) ? 28 : 14;
+        int      max_reads = (mode == FLIR_CAPTURE_SPI3_ONLY) ? 24 : 16;
 
         size_t got = read_vospi_frame_spi3(drv, spi_rows, seen, max_reads,
                                            &out->vospi_crc_errs, &out->vospi_discards);
+        spi_got_now = got;
         out->vospi_rows = got;
 
-        if (got == OMNI_FLIR_HEIGHT || (mode == FLIR_CAPTURE_SPI3_ONLY && got > 0U)) {
-            uint16_t fill = 30000U;
+        /* Merge any CRC-verified rows into persistent frame accumulator */
+        if (got > 0U) {
             for (size_t y = 0; y < OMNI_FLIR_HEIGHT; y++) {
                 if (seen[y]) {
-                    fill = spi_rows[y][0];
-                    break;
+                    memcpy(drv->accum_rows[y], spi_rows[y], sizeof(spi_rows[y]));
+                    if (!drv->accum_seen[y]) {
+                        drv->accum_seen[y] = true;
+                        drv->accum_count++;
+                    }
                 }
             }
-            for (size_t y = 0; y < OMNI_FLIR_HEIGHT; y++) {
-                for (size_t x = 0; x < OMNI_FLIR_WIDTH; x++) {
-                    out->raw_pixels[y * OMNI_FLIR_WIDTH + x] = seen[y] ? spi_rows[y][x] : fill;
-                }
+        }
+
+        if (got == OMNI_FLIR_HEIGHT || (mode == FLIR_CAPTURE_SPI3_ONLY && drv->accum_count > 0U)) {
+            if (got == OMNI_FLIR_HEIGHT) {
+                fill_frame_from_rows(spi_rows, seen, out->raw_pixels);
+            } else {
+                fill_frame_from_rows(drv->accum_rows, drv->accum_seen, out->raw_pixels);
             }
             drv->frame_counter++;
             out->frame_seq     = drv->frame_counter;
             out->used_spi3_raw = true;
+            out->vospi_rows    = (got == OMNI_FLIR_HEIGHT) ? got : drv->accum_count;
             snprintf(out->source_label, sizeof(out->source_label),
-                     "SPI3 VoSPI (%zu/%u rows)", got, (unsigned)OMNI_FLIR_HEIGHT);
+                     "SPI3 VoSPI (%zu/%u rows)",
+                     out->vospi_rows, (unsigned)OMNI_FLIR_HEIGHT);
             have_frame = true;
         } else if (mode == FLIR_CAPTURE_SPI3_ONLY) {
             return OMNI_ERR_TIMEOUT;
@@ -278,21 +315,49 @@ omni_status_t flir_drv_capture_frame(flir_drv_t *drv,
 
     /* Path B: Firmware 10-chunk frame pull (Auto fallback or explicit FW mode) */
     if (!have_frame) {
-        omni_flir_frame_meta_t meta;
-        memset(&meta, 0, sizeof(meta));
-        omni_status_t st = omni_flir_pull_frame(drv->dev, out->raw_pixels, &meta);
-        if (st != OMNI_OK) {
+        bool try_fw = (mode == FLIR_CAPTURE_FW_FRAME) || (drv->fw_pull_backoff == 0U);
+        omni_status_t st = OMNI_ERR_TIMEOUT;
+
+        if (try_fw) {
+            omni_flir_frame_meta_t meta;
+            memset(&meta, 0, sizeof(meta));
+            st = omni_flir_pull_frame(drv->dev, out->raw_pixels, &meta);
+            if (st == OMNI_OK) {
+                drv->fw_pull_backoff = 0U;
+                drv->frame_counter++;
+                out->frame_seq = (meta.frame_seq != 0U) ? meta.frame_seq : drv->frame_counter;
+                if (!isnan(meta.fpa_temp_c)) {
+                    drv->fpa_temp_c = meta.fpa_temp_c;
+                    out->fpa_temp_c = meta.fpa_temp_c;
+                }
+                out->used_spi3_raw = false;
+                snprintf(out->source_label, sizeof(out->source_label),
+                         "%s", meta.vospi_live ? "FW Live VoSPI" : "FW / Emulator Frame");
+                have_frame = true;
+            } else if (mode == FLIR_CAPTURE_AUTO) {
+                /* Avoid stalling every frame on boards where op=7 is unavailable */
+                drv->fw_pull_backoff = 20U;
+            }
+        } else if (drv->fw_pull_backoff > 0U) {
+            drv->fw_pull_backoff--;
+        }
+
+        /* If FW chunk pull failed in Auto mode, render accumulated live SPI3 VoSPI rows */
+        if (!have_frame && mode == FLIR_CAPTURE_AUTO && drv->accum_count > 0U) {
+            fill_frame_from_rows(drv->accum_rows, drv->accum_seen, out->raw_pixels);
+            drv->frame_counter++;
+            out->frame_seq     = drv->frame_counter;
+            out->used_spi3_raw = true;
+            out->vospi_rows    = drv->accum_count;
+            snprintf(out->source_label, sizeof(out->source_label),
+                     "SPI3 VoSPI (live %zu+%zu/%u rows)",
+                     spi_got_now, drv->accum_count, (unsigned)OMNI_FLIR_HEIGHT);
+            have_frame = true;
+        }
+
+        if (!have_frame) {
             return st;
         }
-        drv->frame_counter++;
-        out->frame_seq = (meta.frame_seq != 0U) ? meta.frame_seq : drv->frame_counter;
-        if (!isnan(meta.fpa_temp_c)) {
-            drv->fpa_temp_c = meta.fpa_temp_c;
-            out->fpa_temp_c = meta.fpa_temp_c;
-        }
-        out->used_spi3_raw = false;
-        snprintf(out->source_label, sizeof(out->source_label),
-                 "%s", meta.vospi_live ? "FW Live VoSPI" : "FW / Emulator Frame");
     }
 
     out->radiometric = convert_raw_to_celsius(out->raw_pixels, out->fpa_temp_c, out->temps_c);

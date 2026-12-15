@@ -1,8 +1,19 @@
+#ifdef _MSC_VER
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+#endif
+
 #include "thermal_utils.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+
+#ifdef _WIN32
+  #define WIN32_LEAN_AND_MEAN
+  #include <windows.h>
+#endif
 
 thermal_palette_t thermal_parse_palette(const char *name)
 {
@@ -221,6 +232,17 @@ bool thermal_save_bmp(const char *path, const float *temps_c, uint16_t w, uint16
 void thermal_print_ansi(const float *temps_c, uint16_t w, uint16_t h,
                         thermal_palette_t palette, uint16_t step_x, uint16_t step_y)
 {
+#ifdef _WIN32
+    static bool s_vt_enabled = false;
+    if (!s_vt_enabled) {
+        HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        DWORD mode = 0;
+        if (h_out != INVALID_HANDLE_VALUE && GetConsoleMode(h_out, &mode)) {
+            SetConsoleMode(h_out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+        s_vt_enabled = true;
+    }
+#endif
     if (step_x == 0) step_x = 1;
     if (step_y == 0) step_y = 1;
     thermal_stats_t st;

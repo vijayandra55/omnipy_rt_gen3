@@ -6,9 +6,17 @@ LIB_ROOT := ../../../user_transparent_lib
 QMAKE    := $(shell command -v qmake6 2>/dev/null || command -v qmake 2>/dev/null)
 BUILD_MK := build/Makefile.qt
 
+# Cross-platform Windows / Linux binary extension guard
+ifeq ($(OS),Windows_NT)
+  EXE_EXT := .exe
+else
+  EXE_EXT :=
+endif
+TARGET   := bin/omni_jtag_programmer_gui$(EXE_EXT)
+
 .PHONY: all lib clean run
 
-all: lib bin/omni_jtag_programmer_gui
+all: lib $(TARGET)
 
 lib:
 	$(MAKE) -C $(LIB_ROOT) static
@@ -21,11 +29,11 @@ $(BUILD_MK): omni_jtag_programmer.pro
 	@mkdir -p build bin
 	cd build && $(QMAKE) ../omni_jtag_programmer.pro -o Makefile.qt
 
-bin/omni_jtag_programmer_gui: $(BUILD_MK) main.cpp mainwindow.hpp mainwindow.cpp worker.hpp worker.cpp $(LIB_ROOT)/lib/libomni_transparent.a
+$(TARGET): $(BUILD_MK) main.cpp mainwindow.hpp mainwindow.cpp worker.hpp worker.cpp $(LIB_ROOT)/lib/libomni_transparent.a
 	$(MAKE) -C build -f Makefile.qt
 
 run: all
-	./bin/omni_jtag_programmer_gui
+	./$(TARGET)
 
 clean:
 	@if [ -f $(BUILD_MK) ]; then $(MAKE) -C build -f Makefile.qt distclean >/dev/null 2>&1 || true; fi

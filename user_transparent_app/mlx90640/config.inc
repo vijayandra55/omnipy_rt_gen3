@@ -11,4 +11,8 @@ INCL_DIR  += ../common
 
 INCLUDE_DIR = $(INCL_DIR:%=-I%)
 
-CONFIG_LIB := $(LIB_A) -pthread -lm
+ifeq ($(IS_WINDOWS),1)
+  CONFIG_LIB := $(LIB_A) -lws2_32 -lm
+else
+  CONFIG_LIB := $(LIB_A) -pthread -lm
+endif

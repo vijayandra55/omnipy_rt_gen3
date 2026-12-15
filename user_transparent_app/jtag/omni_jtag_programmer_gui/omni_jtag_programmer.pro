@@ -12,7 +12,13 @@ QMAKE_CXXFLAGS += -O2 -Wall -Wextra
 OMNI_LIB_ROOT = $$PWD/../../../user_transparent_lib
 
 INCLUDEPATH += $$OMNI_LIB_ROOT $$OMNI_LIB_ROOT/lib
-LIBS        += $$OMNI_LIB_ROOT/lib/libomni_transparent.a -lpthread -lm
+
+win32 {
+    CONFIG -= debug_and_release
+    LIBS += $$OMNI_LIB_ROOT/lib/libomni_transparent.a -lws2_32 -lm
+} else {
+    LIBS += $$OMNI_LIB_ROOT/lib/libomni_transparent.a -lpthread -lm
+}
 
 HEADERS += \
     worker.hpp \

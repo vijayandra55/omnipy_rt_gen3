@@ -16,6 +16,7 @@ COMMON_DIR    = $$PWD/../../common
 INCLUDEPATH += $$PWD $$OMNI_LIB_ROOT $$OMNI_LIB_ROOT/lib $$COMMON_DIR
 
 win32 {
+    CONFIG -= debug_and_release
     LIBS += $$OMNI_LIB_ROOT/lib/libomni_transparent.a -lws2_32 -lm
 } else {
     LIBS += $$OMNI_LIB_ROOT/lib/libomni_transparent.a -lpthread -lm

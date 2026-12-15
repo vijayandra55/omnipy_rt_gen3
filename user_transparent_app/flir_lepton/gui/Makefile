@@ -7,22 +7,30 @@ LIB_ROOT := ../../../user_transparent_lib
 QMAKE    := $(shell command -v qmake6 2>/dev/null || command -v qmake 2>/dev/null)
 BUILD_MK := build/Makefile.qt
 
+# Cross-platform Windows / Linux binary extension guard
+ifeq ($(OS),Windows_NT)
+  EXE_EXT := .exe
+else
+  EXE_EXT :=
+endif
+TARGET   := bin/flir_thermal_gui$(EXE_EXT)
+
 .PHONY: all lib clean run
 
-all: lib bin/flir_thermal_gui
+all: lib $(TARGET)
 
 lib:
 	$(MAKE) -C $(LIB_ROOT) static
 
 $(BUILD_MK): flir_thermal_gui.pro
 	@if [ -z "$(QMAKE)" ]; then \
-		echo "ERROR: Neither qmake6 nor qmake found. Install qt6-base-dev (or qtbase5-dev) via tools/install_tools.sh."; \
+		echo "ERROR: Neither qmake6 nor qmake found. Install qt6-base-dev (or qtbase5-dev) via tools/install_tools.sh or tools/install_tools.bat."; \
 		exit 1; \
 	fi
 	@mkdir -p build bin
 	cd build && $(QMAKE) ../flir_thermal_gui.pro -o Makefile.qt
 
-bin/flir_thermal_gui: $(BUILD_MK) \
+$(TARGET): $(BUILD_MK) \
     flir_spi_i2c_driver.h flir_spi_i2c_driver.c \
     thermal_worker.hpp thermal_worker.cpp \
     thermal_canvas.hpp thermal_canvas.cpp \
@@ -33,7 +41,7 @@ bin/flir_thermal_gui: $(BUILD_MK) \
 	$(MAKE) -C build -f Makefile.qt
 
 run: all
-	./bin/flir_thermal_gui
+	./$(TARGET)
 
 clean:
 	@if [ -f $(BUILD_MK) ]; then $(MAKE) -C build -f Makefile.qt distclean >/dev/null 2>&1 || true; fi

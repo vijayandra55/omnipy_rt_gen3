@@ -119,11 +119,46 @@ void ThermalWorker::run()
 
     char verBuf[128] = { 0 };
     omni_status_t vst = omni_get_version(dev, verBuf, sizeof(verBuf));
-    if (vst != OMNI_OK) {
+    if (vst != OMNI_OK && omni_get_protocol(dev) == OMNI_PROTO_Z_TCP) {
+        msleep(80);
+        memset(verBuf, 0, sizeof(verBuf));
+        vst = omni_get_version(dev, verBuf, sizeof(verBuf));
+    }
+
+    /* Automatic Z-UDP -> Z-TCP fallback when a bare IP or zudp:// URI times out */
+    if (vst != OMNI_OK && omni_get_protocol(dev) == OMNI_PROTO_Z_UDP) {
+        QString tcpUri = uri;
+        if (tcpUri.startsWith(QStringLiteral("zudp://"), Qt::CaseInsensitive)) {
+            tcpUri = QStringLiteral("ztcp://") + tcpUri.mid(7);
+        } else if (!tcpUri.contains(QStringLiteral("://"))) {
+            tcpUri = QStringLiteral("ztcp://") + tcpUri;
+        } else {
+            tcpUri.clear();
+        }
+        if (!tcpUri.isEmpty()) {
+            emit logMessage(QStringLiteral("Z-UDP did not respond; retrying over %1 ...").arg(tcpUri));
+            omni_disconnect(dev);
+            const QByteArray tcpUtf8 = tcpUri.toUtf8();
+            dev = omni_connect(tcpUtf8.constData());
+            if (dev) {
+                omni_set_timeout_ms(dev, 1500U);
+                msleep(60);
+                memset(verBuf, 0, sizeof(verBuf));
+                vst = omni_get_version(dev, verBuf, sizeof(verBuf));
+                if (vst != OMNI_OK) {
+                    msleep(80);
+                    memset(verBuf, 0, sizeof(verBuf));
+                    vst = omni_get_version(dev, verBuf, sizeof(verBuf));
+                }
+            }
+        }
+    }
+
+    if (!dev || vst != OMNI_OK) {
         emit errorOccurred(QStringLiteral("Board version query failed: %1 (%2)")
                                .arg(QString::fromUtf8(omni_status_str(vst)))
-                               .arg(QString::fromUtf8(omni_last_error(dev))));
-        omni_disconnect(dev);
+                               .arg(QString::fromUtf8(dev ? omni_last_error(dev) : "connect failed")));
+        if (dev) omni_disconnect(dev);
         emit connectedChanged(false, QString(), QString());
         return;
     }
