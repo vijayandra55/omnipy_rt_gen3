@@ -51,3 +51,31 @@ omni_status_t omni_spi3_write_read(omni_spi3_t *spi,
     return omni_spi_bus_write_read(spi->dev, OMNI_SPI3_FW_BUS, &spi->cfg,
                                    tx_buf, tx_len, rx_buf, rx_len);
 }
+
+omni_status_t omni_spi3_burst_capture(omni_spi3_t *spi,
+                                      const omni_spi_burst_cfg_t *burst_cfg,
+                                      omni_spi_burst_info_t *out_info,
+                                      uint16_t flags,
+                                      uint32_t *out_timestamp)
+{
+    if (!spi || !spi->dev) return OMNI_ERR_INVALID_ARG;
+    return omni_spi_bus_burst_capture(spi->dev, OMNI_SPI3_FW_BUS, &spi->cfg,
+                                      burst_cfg, out_info, flags, out_timestamp);
+}
+
+omni_status_t omni_spi3_burst_read(omni_spi3_t *spi, uint32_t offset,
+                                   uint8_t *rx_buf, uint16_t len,
+                                   uint32_t *out_timestamp)
+{
+    if (!spi || !spi->dev) return OMNI_ERR_INVALID_ARG;
+    return omni_spi_bus_burst_read(spi->dev, OMNI_SPI3_FW_BUS, &spi->cfg,
+                                   offset, rx_buf, len, out_timestamp);
+}
+
+omni_status_t omni_spi3_burst_read_all(omni_spi3_t *spi, uint32_t total_bytes,
+                                       uint8_t *rx_buf, uint16_t chunk_size)
+{
+    if (!spi || !spi->dev) return OMNI_ERR_INVALID_ARG;
+    return omni_spi_bus_burst_read_all(spi->dev, OMNI_SPI3_FW_BUS, &spi->cfg,
+                                       total_bytes, rx_buf, chunk_size);
+}

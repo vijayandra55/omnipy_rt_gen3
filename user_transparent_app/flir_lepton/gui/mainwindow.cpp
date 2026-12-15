@@ -384,8 +384,9 @@ void MainWindow::onFrameReady(const ThermalFramePacket &frame)
                               ? QStringLiteral("SPI3 Mode 3 @ %1 MHz")
                                     .arg(static_cast<double>(frame.actualSpiHz) / 1e6, 0, 'f', 2)
                               : QStringLiteral("SPI3 inactive"));
-    m_lblVospi->setText(QStringLiteral("Rows: %1/60 | CRC err: %2 | Discards: %3")
+    m_lblVospi->setText(QStringLiteral("Rows: %1/%2 | CRC err: %3 | Skipped: %4")
                             .arg(frame.vospiRows)
+                            .arg(frame.height)
                             .arg(frame.vospiCrcErrs)
                             .arg(frame.vospiDiscards));
     m_lblCciTemps->setText(frame.cciOnline

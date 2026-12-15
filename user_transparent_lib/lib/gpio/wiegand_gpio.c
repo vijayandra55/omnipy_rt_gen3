@@ -134,3 +134,79 @@ omni_status_t omni_gpio_read_port_mask(omni_device_t *dev, uint8_t *out_mask)
     *out_mask = mask;
     return OMNI_OK;
 }
+
+static bool is_valid_mod1_pin(omni_mod1_gpio_pin_t pin)
+{
+    return (pin >= OMNI_MOD1_GPIO_RESET && pin <= OMNI_MOD1_GPIO_CS);
+}
+
+omni_status_t omni_mod1_gpio_set_dir(omni_device_t *dev, omni_mod1_gpio_pin_t pin, omni_gpio_dir_t dir)
+{
+    if (!dev || !is_valid_mod1_pin(pin) || (unsigned)dir > (unsigned)OMNI_GPIO_DIR_OUTPUT_OD) {
+        return OMNI_ERR_INVALID_ARG;
+    }
+
+    omni_wire_gpio_t req, resp;
+    memset(&req, 0, sizeof(req));
+    memset(&resp, 0, sizeof(resp));
+    req.op      = 0U; /* WENP_GPIO_OP_SET_DIR */
+    req.gpio_id = (uint8_t)pin;
+    req.dir     = (uint8_t)dir;
+
+    uint16_t rlen = 0;
+    omni_status_t st = omni_zproto_transact(dev, OMNI_CMD_GPIO_DIR, &req, sizeof(req),
+                                            OMNI_CMD_GPIO_DIR, &resp, sizeof(resp), &rlen, 0);
+    if (st != OMNI_OK) return st;
+    if (rlen < sizeof(omni_wire_gpio_t)) return OMNI_ERR_PROTOCOL;
+    return map_gpio_status(resp.status);
+}
+
+omni_status_t omni_mod1_gpio_write(omni_device_t *dev, omni_mod1_gpio_pin_t pin,
+                                   omni_gpio_level_t level, uint8_t *out_level)
+{
+    if (!dev || !is_valid_mod1_pin(pin) || (unsigned)level > (unsigned)OMNI_GPIO_TOGGLE) {
+        return OMNI_ERR_INVALID_ARG;
+    }
+
+    omni_wire_gpio_t req, resp;
+    memset(&req, 0, sizeof(req));
+    memset(&resp, 0, sizeof(resp));
+    req.op      = 2U; /* WENP_GPIO_OP_WRITE */
+    req.gpio_id = (uint8_t)pin;
+    req.val     = (uint8_t)level;
+
+    uint16_t rlen = 0;
+    omni_status_t st = omni_zproto_transact(dev, OMNI_CMD_GPIO_WRITE, &req, sizeof(req),
+                                            OMNI_CMD_GPIO_WRITE, &resp, sizeof(resp), &rlen, 0);
+    if (st != OMNI_OK) return st;
+    if (rlen < sizeof(omni_wire_gpio_t)) return OMNI_ERR_PROTOCOL;
+    st = map_gpio_status(resp.status);
+    if (st == OMNI_OK && out_level) {
+        *out_level = resp.val ? 1U : 0U;
+    }
+    return st;
+}
+
+omni_status_t omni_mod1_gpio_read(omni_device_t *dev, omni_mod1_gpio_pin_t pin, uint8_t *out_level)
+{
+    if (!dev || !out_level || !is_valid_mod1_pin(pin)) {
+        return OMNI_ERR_INVALID_ARG;
+    }
+
+    omni_wire_gpio_t req, resp;
+    memset(&req, 0, sizeof(req));
+    memset(&resp, 0, sizeof(resp));
+    req.op      = 1U; /* WENP_GPIO_OP_READ */
+    req.gpio_id = (uint8_t)pin;
+
+    uint16_t rlen = 0;
+    omni_status_t st = omni_zproto_transact(dev, OMNI_CMD_GPIO_READ, &req, sizeof(req),
+                                            OMNI_CMD_GPIO_READ, &resp, sizeof(resp), &rlen, 0);
+    if (st != OMNI_OK) return st;
+    if (rlen < sizeof(omni_wire_gpio_t)) return OMNI_ERR_PROTOCOL;
+    st = map_gpio_status(resp.status);
+    if (st == OMNI_OK) {
+        *out_level = resp.val ? 1U : 0U;
+    }
+    return st;
+}

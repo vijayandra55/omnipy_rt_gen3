@@ -151,9 +151,21 @@ typedef struct OMNI_PACKED {
 } omni_wire_uart_t;
 
 /* 30-byte header + 1024-byte payload = 1054-byte SPI message (WENP_SPI_Msg) */
-#define OMNI_WIRE_SPI_MAX_DATA 1024U
+#define OMNI_WIRE_SPI_MAX_DATA            1024U
+#define OMNI_WIRE_SPI_OP_XFER             0U
+#define OMNI_WIRE_SPI_OP_WRITE            1U
+#define OMNI_WIRE_SPI_OP_READ             2U
+#define OMNI_WIRE_SPI_OP_WRITE_READ       3U
+#define OMNI_WIRE_SPI_OP_CONFIG           4U
+#define OMNI_WIRE_SPI_OP_BURST_CAPTURE    5U /* Continuous HW-timed SPI RX burst into STM32 buffer (<=16KB) */
+#define OMNI_WIRE_SPI_OP_BURST_READ       6U /* Read back <=1024 B slice from STM32 SPI burst buffer */
+#define OMNI_WIRE_SPI_FLAG_NO_CS          (1U << 0)
+#define OMNI_WIRE_SPI_BURST_MAX_BYTES     16384U
+#define OMNI_WIRE_SPI_BURST_FLAG_RETRIGGER     (1U << 0)
+#define OMNI_WIRE_SPI_BURST_FLAG_SKIP_IDLE_BUS (1U << 1)
+
 typedef struct OMNI_PACKED {
-    uint8_t  op;         /* 0=XFER, 1=WRITE, 2=READ, 3=WRITE_READ, 4=CONFIG */
+    uint8_t  op;         /* 0=XFER, 1=WRITE, 2=READ, 3=WRITE_READ, 4=CONFIG, 5=BURST_CAPTURE, 6=BURST_READ */
     uint8_t  bus;        /* 1=HW SPI4 (U3 PE11-14), 2/3=HW SPI3 (MOD1 PA15,PB3-5) */
     uint8_t  mode;       /* 0..3: (CPOL<<1)|CPHA */
     uint8_t  baud_div;   /* 0=Div2..7=Div256 */
@@ -163,10 +175,35 @@ typedef struct OMNI_PACKED {
     uint16_t timeout_ms;
     uint32_t timestamp;
     uint32_t clock_hz;   /* Target SCK Hz (>0 overrides baud_div) */
-    uint16_t flags;      /* Reserved (0) */
+    uint16_t flags;      /* OMNI_WIRE_SPI_FLAG_* (0=default auto-CS) */
     char     err_msg[6];
     uint8_t  data[OMNI_WIRE_SPI_MAX_DATA];
 } omni_wire_spi_t;
+
+/* 32-byte SPI Burst Capture configuration (WENP_SPI_BurstCfg) */
+typedef struct OMNI_PACKED {
+    uint32_t total_bytes;     /* Total bytes to capture into burst buffer (1..16384) */
+    uint16_t record_size;     /* Fixed record size in bytes (0 = continuous raw byte burst) */
+    uint16_t pre_cs_high_ms;  /* Optional idle delay (ms) with CS HIGH before CS LOW (0..500) */
+    uint16_t max_skip;        /* Max skipped/non-matching records before aborting with timeout */
+    uint16_t match_offset;    /* Byte offset within each record for start/skip pattern match */
+    uint8_t  start_len;       /* 0..4 bytes: wait until (rec[off+i] & start_mask[i]) == start_val[i] */
+    uint8_t  skip_len;        /* 0..4 bytes: discard records where (rec[off+i] & skip_mask[i]) == skip_val[i] */
+    uint8_t  flags;           /* OMNI_WIRE_SPI_BURST_FLAG_* bitmask */
+    uint8_t  reserved;
+    uint8_t  start_mask[4];   /* Bitmask for start-of-burst trigger pattern */
+    uint8_t  start_val[4];    /* Expected masked bytes for start-of-burst trigger */
+    uint8_t  skip_mask[4];    /* Bitmask for idle/filler record skip pattern */
+    uint8_t  skip_val[4];     /* Expected masked bytes for idle/filler record skip */
+} omni_wire_spi_burst_cfg_t;
+
+/* 16-byte SPI Burst Capture result (WENP_SPI_BurstInfo) */
+typedef struct OMNI_PACKED {
+    uint32_t captured_bytes;  /* Valid bytes stored in STM32 burst buffer */
+    uint32_t skipped_records; /* Records discarded while waiting for start or skipping idle */
+    uint32_t duration_us;     /* Active SPI clocking time in microseconds */
+    uint32_t total_records;   /* Number of records stored (0 for raw byte burst) */
+} omni_wire_spi_burst_info_t;
 
 /* 24-byte header + 1024-byte payload = 1048-byte I2C message (WENP_I2C_Msg) */
 #define OMNI_WIRE_I2C_MAX_DATA 1024U
@@ -307,6 +344,8 @@ OMNI_STATIC_ASSERT(sizeof(omni_wire_version_t)     == 216,  "WENP_Version_Resp m
 OMNI_STATIC_ASSERT(sizeof(omni_wire_gpio_t)        == 20,   "WENP_GPIO_Msg must be 20 bytes");
 OMNI_STATIC_ASSERT(sizeof(omni_wire_uart_t)        == 1058, "WENP_UART_Msg must be 1058 bytes");
 OMNI_STATIC_ASSERT(sizeof(omni_wire_spi_t)         == 1054, "WENP_SPI_Msg must be 1054 bytes");
+OMNI_STATIC_ASSERT(sizeof(omni_wire_spi_burst_cfg_t)  == 32, "WENP_SPI_BurstCfg must be 32 bytes");
+OMNI_STATIC_ASSERT(sizeof(omni_wire_spi_burst_info_t) == 16, "WENP_SPI_BurstInfo must be 16 bytes");
 OMNI_STATIC_ASSERT(sizeof(omni_wire_i2c_t)         == 1048, "WENP_I2C_Msg must be 1048 bytes");
 OMNI_STATIC_ASSERT(sizeof(omni_wire_adc_t)         == 1056, "WENP_ADC_Msg must be 1056 bytes");
 OMNI_STATIC_ASSERT(sizeof(omni_wire_dac_t)         == 22,   "WENP_DAC_Msg must be 22 bytes");

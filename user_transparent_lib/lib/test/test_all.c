@@ -473,11 +473,15 @@ typedef struct {
     uint8_t            leds[6];
     uint8_t            relay_k1;
     uint8_t            buzzer;
-    uint8_t            gpio_dir[6];
-    uint8_t            gpio_val[6];
+    uint8_t            gpio_dir[10];
+    uint8_t            gpio_val[10];
     mock_gpio_attach_t gpio_attach;
     mock_swd_target_t  swd;
     mock_jtag_chain_t  jtag;
+
+    /* SPI Burst RX buffer */
+    uint8_t            spi_burst_buf[OMNI_WIRE_SPI_BURST_MAX_BYTES];
+    uint32_t           spi_burst_len;
 
     /* USART1 & USART2 (RS485) loopback FIFOs */
     uint8_t            usart1_buf[2048];
@@ -574,7 +578,7 @@ static size_t mock_handle_z_cmd(mock_board_t *b, uint16_t cmd,
         omni_wire_gpio_t m;
         memset(&m, 0, sizeof(m));
         if (req_len >= sizeof(m)) memcpy(&m, req_pay, sizeof(m));
-        if (m.gpio_id >= 6U) {
+        if (m.gpio_id >= 10U) {
             m.status = -1;
             snprintf(m.err_msg, sizeof(m.err_msg), "BADPIN");
         } else {
@@ -734,6 +738,49 @@ static size_t mock_handle_z_cmd(mock_board_t *b, uint16_t cmd,
                 m.data[i] = (uint8_t)((m.bus == 3U ? 0x30U : 0x40U) + i);
             }
             rlen = offsetof(omni_wire_spi_t, data) + m.read_len;
+        } else if (m.op == OMNI_WIRE_SPI_OP_BURST_CAPTURE) {
+            omni_wire_spi_burst_cfg_t bcfg;
+            memset(&bcfg, 0, sizeof(bcfg));
+            if (m.write_len >= sizeof(bcfg)) memcpy(&bcfg, m.data, sizeof(bcfg));
+            if (bcfg.total_bytes == 0U || bcfg.total_bytes > OMNI_WIRE_SPI_BURST_MAX_BYTES) {
+                m.status = -4;
+                rlen = offsetof(omni_wire_spi_t, data);
+            } else {
+                for (uint32_t i = 0; i < bcfg.total_bytes; i++) {
+                    b->spi_burst_buf[i] = (uint8_t)((i * 7U + 0x13U) & 0xFFU);
+                }
+                if (bcfg.record_size >= 4U) {
+                    uint32_t nrec = bcfg.total_bytes / bcfg.record_size;
+                    for (uint32_t r = 0; r < nrec; r++) {
+                        uint8_t *rp = b->spi_burst_buf + r * bcfg.record_size;
+                        rp[0] = 0x00U;
+                        rp[1] = (uint8_t)(r & 0xFFU);
+                    }
+                }
+                b->spi_burst_len = bcfg.total_bytes;
+                omni_wire_spi_burst_info_t binfo;
+                binfo.captured_bytes  = bcfg.total_bytes;
+                binfo.skipped_records = 3U;
+                binfo.duration_us     = 18500U;
+                binfo.total_records   = (bcfg.record_size > 0U) ? (bcfg.total_bytes / bcfg.record_size) : 0U;
+                memcpy(m.data, &binfo, sizeof(binfo));
+                m.read_len = (uint16_t)sizeof(binfo);
+                rlen = offsetof(omni_wire_spi_t, data) + sizeof(binfo);
+            }
+        } else if (m.op == OMNI_WIRE_SPI_OP_BURST_READ) {
+            uint32_t off = (uint32_t)m.data[0] | ((uint32_t)m.data[1] << 8) |
+                           ((uint32_t)m.data[2] << 16) | ((uint32_t)m.data[3] << 24);
+            if (off >= b->spi_burst_len || m.read_len > OMNI_WIRE_SPI_MAX_DATA) {
+                m.status = -4;
+                m.read_len = 0U;
+                rlen = offsetof(omni_wire_spi_t, data);
+            } else {
+                uint32_t avail = b->spi_burst_len - off;
+                uint16_t n = (m.read_len <= avail) ? m.read_len : (uint16_t)avail;
+                memcpy(m.data, b->spi_burst_buf + off, n);
+                m.read_len = n;
+                rlen = offsetof(omni_wire_spi_t, data) + n;
+            }
         } else {
             rlen = offsetof(omni_wire_spi_t, data);
         }
@@ -1405,6 +1452,16 @@ static void run_all_peripherals_over_transport(omni_device_t *dev, mock_board_t 
     EXPECT_EQ_INT(omni_gpio_toggle(dev, OMNI_GPIO_WD0, &lst), OMNI_OK);
     EXPECT_EQ_INT(lst, 1U);
 
+    /* MOD1 Expansion Header GPIO (IDs 6..9) */
+    EXPECT_EQ_INT(omni_mod1_gpio_write(dev, (omni_mod1_gpio_pin_t)0, OMNI_GPIO_HIGH, NULL), OMNI_ERR_INVALID_ARG);
+    EXPECT_EQ_INT(omni_mod1_gpio_set_dir(dev, OMNI_MOD1_GPIO_VSYNC, OMNI_GPIO_DIR_INPUT_PULLDOWN), OMNI_OK);
+    EXPECT_EQ_INT(omni_mod1_gpio_write(dev, OMNI_MOD1_GPIO_CS, OMNI_GPIO_HIGH, &lst), OMNI_OK);
+    EXPECT_EQ_INT(lst, 1U);
+    EXPECT_EQ_INT(omni_mod1_gpio_write(dev, OMNI_MOD1_GPIO_PWDN, OMNI_GPIO_HIGH, NULL), OMNI_OK);
+    EXPECT_EQ_INT(omni_mod1_gpio_write(dev, OMNI_MOD1_GPIO_RESET, OMNI_GPIO_HIGH, NULL), OMNI_OK);
+    EXPECT_EQ_INT(omni_mod1_gpio_read(dev, OMNI_MOD1_GPIO_RESET, &lst), OMNI_OK);
+    EXPECT_EQ_INT(lst, 1U);
+
     /* USART1 TTL UART (PA9/PA10 on K3) */
     EXPECT_EQ_INT(omni_usart1_open(dev, 921600U, 8, 1, OMNI_UART_PARITY_NONE), OMNI_OK);
     EXPECT_EQ_INT(omni_usart1_flush(dev), OMNI_OK);
@@ -1457,6 +1514,31 @@ static void run_all_peripherals_over_transport(omni_device_t *dev, mock_board_t 
     EXPECT_EQ_INT(srx[3], 0x44 ^ 0x5A);
     EXPECT_EQ_INT(omni_spi3_write_read(&spi3, stx, 1, srx, 3), OMNI_OK);
     EXPECT_EQ_INT(srx[0], 0x30);
+
+    /* SPI3 Framed Burst Capture + Readback (60 x 164 = 9840 B) */
+    omni_spi_burst_cfg_t bcfg;
+    memset(&bcfg, 0, sizeof(bcfg));
+    bcfg.total_bytes    = 60U * 164U;
+    bcfg.record_size    = 164U;
+    bcfg.pre_cs_high_ms = 0U;
+    bcfg.max_skip       = 1500U;
+    bcfg.start_len      = 2U;
+    bcfg.start_mask[0]  = 0x0FU; bcfg.start_mask[1] = 0xFFU;
+    bcfg.skip_len       = 1U;
+    bcfg.skip_mask[0]   = 0x0FU; bcfg.skip_val[0]   = 0x0FU;
+    bcfg.flags          = OMNI_SPI_BURST_FLAG_RETRIGGER | OMNI_SPI_BURST_FLAG_SKIP_IDLE_BUS;
+    omni_spi_burst_info_t spi_binfo;
+    uint32_t bts = 0;
+    EXPECT_EQ_INT(omni_spi3_burst_capture(&spi3, &bcfg, &spi_binfo, 0U, &bts), OMNI_OK);
+    EXPECT_EQ_U32(spi_binfo.captured_bytes, 9840U);
+    EXPECT_EQ_U32(spi_binfo.total_records, 60U);
+    uint8_t burst_rx[9840];
+    memset(burst_rx, 0, sizeof(burst_rx));
+    EXPECT_EQ_INT(omni_spi3_burst_read_all(&spi3, sizeof(burst_rx), burst_rx, 984U), OMNI_OK);
+    EXPECT_EQ_INT(burst_rx[0], 0x00);
+    EXPECT_EQ_INT(burst_rx[1], 0x00);
+    EXPECT_EQ_INT(burst_rx[59U * 164U + 0U], 0x00);
+    EXPECT_EQ_INT(burst_rx[59U * 164U + 1U], 59);
 
     omni_spi4_t spi4;
     EXPECT_EQ_INT(omni_spi4_open(&spi4, dev, OMNI_SPI_MODE_0, 10500000U), OMNI_OK);

@@ -204,3 +204,109 @@ omni_status_t omni_spi_bus_write_read(omni_device_t *dev, uint8_t fw_bus,
     }
     return OMNI_OK;
 }
+
+omni_status_t omni_spi_bus_burst_capture(omni_device_t *dev, uint8_t fw_bus,
+                                         const omni_spi_config_t *cfg,
+                                         const omni_spi_burst_cfg_t *burst_cfg,
+                                         omni_spi_burst_info_t *out_info,
+                                         uint16_t flags,
+                                         uint32_t *out_timestamp)
+{
+    if (out_info) memset(out_info, 0, sizeof(*out_info));
+    if (!dev || !cfg || !burst_cfg ||
+        burst_cfg->total_bytes == 0U || burst_cfg->total_bytes > OMNI_SPI_BURST_MAX_BYTES) {
+        return OMNI_ERR_INVALID_ARG;
+    }
+
+    omni_wire_spi_t req, resp;
+    fill_spi_hdr(&req, OMNI_WIRE_SPI_OP_BURST_CAPTURE, fw_bus, cfg);
+    req.write_len = (uint16_t)sizeof(omni_spi_burst_cfg_t);
+    req.read_len  = (uint16_t)sizeof(omni_spi_burst_info_t);
+    req.flags     = flags;
+    memcpy(req.data, burst_cfg, sizeof(*burst_cfg));
+    memset(&resp, 0, sizeof(resp));
+
+    uint32_t wait_ms = (uint32_t)req.timeout_ms + (uint32_t)burst_cfg->pre_cs_high_ms + 1500U;
+    uint16_t rlen = 0;
+    omni_status_t st = omni_zproto_transact(dev, OMNI_CMD_SPI,
+                                            &req, offsetof(omni_wire_spi_t, data) + sizeof(*burst_cfg),
+                                            OMNI_CMD_SPI,
+                                            &resp, sizeof(resp), &rlen, wait_ms);
+    if (st != OMNI_OK) return st;
+    if (rlen < offsetof(omni_wire_spi_t, data) || resp.op != OMNI_WIRE_SPI_OP_BURST_CAPTURE) {
+        return OMNI_ERR_PROTOCOL;
+    }
+
+    if (out_timestamp) *out_timestamp = resp.timestamp;
+
+    uint16_t avail = (uint16_t)(rlen - offsetof(omni_wire_spi_t, data));
+    if (out_info && avail >= sizeof(*out_info) && resp.read_len >= sizeof(*out_info)) {
+        memcpy(out_info, resp.data, sizeof(*out_info));
+    }
+
+    return map_spi_status(resp.status);
+}
+
+omni_status_t omni_spi_bus_burst_read(omni_device_t *dev, uint8_t fw_bus,
+                                      const omni_spi_config_t *cfg,
+                                      uint32_t offset, uint8_t *rx_buf, uint16_t len,
+                                      uint32_t *out_timestamp)
+{
+    if (!dev || !cfg || !rx_buf || len == 0U || len > OMNI_WIRE_SPI_MAX_DATA) {
+        return OMNI_ERR_INVALID_ARG;
+    }
+
+    omni_wire_spi_t req, resp;
+    fill_spi_hdr(&req, OMNI_WIRE_SPI_OP_BURST_READ, fw_bus, cfg);
+    req.write_len = 4U;
+    req.read_len  = len;
+    req.data[0]   = (uint8_t)(offset & 0xFFU);
+    req.data[1]   = (uint8_t)((offset >> 8) & 0xFFU);
+    req.data[2]   = (uint8_t)((offset >> 16) & 0xFFU);
+    req.data[3]   = (uint8_t)((offset >> 24) & 0xFFU);
+    memset(&resp, 0, sizeof(resp));
+
+    uint32_t wait_ms = (uint32_t)req.timeout_ms + 1000U;
+    uint16_t rlen = 0;
+    omni_status_t st = omni_zproto_transact(dev, OMNI_CMD_SPI,
+                                            &req, offsetof(omni_wire_spi_t, data) + 4U,
+                                            OMNI_CMD_SPI,
+                                            &resp, sizeof(resp), &rlen, wait_ms);
+    if (st != OMNI_OK) return st;
+    if (rlen < offsetof(omni_wire_spi_t, data) || resp.op != OMNI_WIRE_SPI_OP_BURST_READ) {
+        return OMNI_ERR_PROTOCOL;
+    }
+
+    if (out_timestamp) *out_timestamp = resp.timestamp;
+    st = map_spi_status(resp.status);
+    if (st != OMNI_OK) return st;
+
+    uint16_t avail = (uint16_t)(rlen - offsetof(omni_wire_spi_t, data));
+    uint16_t got   = (resp.read_len <= avail) ? resp.read_len : avail;
+    if (got < len) return OMNI_ERR_PROTOCOL;
+
+    memcpy(rx_buf, resp.data, len);
+    return OMNI_OK;
+}
+
+omni_status_t omni_spi_bus_burst_read_all(omni_device_t *dev, uint8_t fw_bus,
+                                          const omni_spi_config_t *cfg,
+                                          uint32_t total_bytes, uint8_t *rx_buf,
+                                          uint16_t chunk_size)
+{
+    if (!dev || !cfg || !rx_buf || total_bytes == 0U || total_bytes > OMNI_SPI_BURST_MAX_BYTES) {
+        return OMNI_ERR_INVALID_ARG;
+    }
+    if (chunk_size == 0U || chunk_size > OMNI_WIRE_SPI_MAX_DATA) {
+        chunk_size = OMNI_WIRE_SPI_MAX_DATA;
+    }
+
+    uint32_t off = 0U;
+    while (off < total_bytes) {
+        uint16_t n = (uint16_t)((total_bytes - off > chunk_size) ? chunk_size : (total_bytes - off));
+        omni_status_t st = omni_spi_bus_burst_read(dev, fw_bus, cfg, off, rx_buf + off, n, NULL);
+        if (st != OMNI_OK) return st;
+        off += n;
+    }
+    return OMNI_OK;
+}

@@ -77,6 +77,27 @@ omni_status_t omni_gpio_read_port_mask(omni_device_t *dev, uint8_t *out_mask);
 /* Human-readable pin label (e.g. "PE10/WGN_D0 (J4.3)") */
 const char   *omni_gpio_pin_name(omni_gpio_pin_t pin);
 
+/*
+ * MOD1 / J10 / J11 Expansion Header Control Pins (IDs 6..9):
+ *   OMNI_MOD1_GPIO_RESET (6) -> PB8  : MOD1.17 / J10.10 (active-low ~RESET / GP0)
+ *   OMNI_MOD1_GPIO_PWDN  (7) -> PB9  : MOD1.20          (active-low ~PWDN  / GP1)
+ *   OMNI_MOD1_GPIO_VSYNC (8) -> PE0  : MOD1.15 / J10.9  (VSYNC             / GP2)
+ *   OMNI_MOD1_GPIO_CS    (9) -> PA15 : MOD1.10 / J10.8  (SPI3 ~CS          / GP3)
+ *
+ * Kept separate from omni_gpio_* so general Wiegand-port GPIO remains strictly [0..5].
+ */
+typedef enum {
+    OMNI_MOD1_GPIO_RESET = 6,
+    OMNI_MOD1_GPIO_PWDN  = 7,
+    OMNI_MOD1_GPIO_VSYNC = 8,
+    OMNI_MOD1_GPIO_CS    = 9
+} omni_mod1_gpio_pin_t;
+
+omni_status_t omni_mod1_gpio_set_dir(omni_device_t *dev, omni_mod1_gpio_pin_t pin, omni_gpio_dir_t dir);
+omni_status_t omni_mod1_gpio_write(omni_device_t *dev, omni_mod1_gpio_pin_t pin,
+                                   omni_gpio_level_t level, uint8_t *out_level);
+omni_status_t omni_mod1_gpio_read(omni_device_t *dev, omni_mod1_gpio_pin_t pin, uint8_t *out_level);
+
 #ifdef __cplusplus
 }
 #endif

@@ -90,6 +90,11 @@ static uint64_t monotonic_ms(void)
 #endif
 }
 
+uint64_t omni_monotonic_ms(void)
+{
+    return monotonic_ms();
+}
+
 void omni_sleep_ms(uint32_t ms)
 {
 #ifdef _WIN32

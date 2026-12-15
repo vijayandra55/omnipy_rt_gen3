@@ -138,8 +138,9 @@ omni_status_t  omni_zproto_transact(omni_device_t *dev,
                                     void *resp_buf, size_t resp_cap, uint16_t *out_resp_len,
                                     uint32_t timeout_override_ms);
 
-/* Thread-safe sleep helper */
+/* Thread-safe sleep & monotonic millisecond clock helpers */
 void           omni_sleep_ms(uint32_t ms);
+uint64_t       omni_monotonic_ms(void);
 
 #ifdef __cplusplus
 }

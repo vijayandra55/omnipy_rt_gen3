@@ -54,6 +54,22 @@ omni_status_t omni_spi4_write_read(omni_spi4_t *spi,
                                    const uint8_t *tx_buf, size_t tx_len,
                                    uint8_t *rx_buf, size_t rx_len);
 
+/* Hardware-timed continuous SPI4 RX burst under one unbroken ~CS (PE11) LOW */
+omni_status_t omni_spi4_burst_capture(omni_spi4_t *spi,
+                                      const omni_spi_burst_cfg_t *burst_cfg,
+                                      omni_spi_burst_info_t *out_info,
+                                      uint16_t flags,
+                                      uint32_t *out_timestamp);
+
+/* Read back a slice (<= 1024 B) from the STM32 SPI burst buffer */
+omni_status_t omni_spi4_burst_read(omni_spi4_t *spi, uint32_t offset,
+                                   uint8_t *rx_buf, uint16_t len,
+                                   uint32_t *out_timestamp);
+
+/* Read back all bytes from the STM32 SPI burst buffer in chunk_size slices */
+omni_status_t omni_spi4_burst_read_all(omni_spi4_t *spi, uint32_t total_bytes,
+                                       uint8_t *rx_buf, uint16_t chunk_size);
+
 #ifdef __cplusplus
 }
 #endif

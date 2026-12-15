@@ -38,7 +38,14 @@ extern "C" {
 #endif
 
 /* Maximum payload bytes per single Z-Protocol SPI packet / continuous ~CS frame */
-#define OMNI_SPI_MAX_PACKET_BYTES OMNI_WIRE_SPI_MAX_DATA /* 1024 bytes */
+#define OMNI_SPI_MAX_PACKET_BYTES          OMNI_WIRE_SPI_MAX_DATA /* 1024 bytes */
+#define OMNI_SPI_BURST_MAX_BYTES           OMNI_WIRE_SPI_BURST_MAX_BYTES /* 16384 bytes */
+#define OMNI_SPI_FLAG_NO_CS                OMNI_WIRE_SPI_FLAG_NO_CS
+#define OMNI_SPI_BURST_FLAG_RETRIGGER      OMNI_WIRE_SPI_BURST_FLAG_RETRIGGER
+#define OMNI_SPI_BURST_FLAG_SKIP_IDLE_BUS  OMNI_WIRE_SPI_BURST_FLAG_SKIP_IDLE_BUS
+
+typedef omni_wire_spi_burst_cfg_t  omni_spi_burst_cfg_t;
+typedef omni_wire_spi_burst_info_t omni_spi_burst_info_t;
 
 typedef enum {
     OMNI_SPI_CPOL_LOW  = 0,  /* SCK idles LOW  */
@@ -101,6 +108,24 @@ omni_status_t omni_spi_bus_write_read(omni_device_t *dev, uint8_t fw_bus,
                                       const omni_spi_config_t *cfg,
                                       const uint8_t *tx_buf, size_t tx_len,
                                       uint8_t *rx_buf, size_t rx_len);
+
+/* Hardware-timed continuous SPI RX burst into STM32 buffer (<= 16 KB) & chunked readback */
+omni_status_t omni_spi_bus_burst_capture(omni_device_t *dev, uint8_t fw_bus,
+                                         const omni_spi_config_t *cfg,
+                                         const omni_spi_burst_cfg_t *burst_cfg,
+                                         omni_spi_burst_info_t *out_info,
+                                         uint16_t flags,
+                                         uint32_t *out_timestamp);
+
+omni_status_t omni_spi_bus_burst_read(omni_device_t *dev, uint8_t fw_bus,
+                                      const omni_spi_config_t *cfg,
+                                      uint32_t offset, uint8_t *rx_buf, uint16_t len,
+                                      uint32_t *out_timestamp);
+
+omni_status_t omni_spi_bus_burst_read_all(omni_device_t *dev, uint8_t fw_bus,
+                                          const omni_spi_config_t *cfg,
+                                          uint32_t total_bytes, uint8_t *rx_buf,
+                                          uint16_t chunk_size);
 
 #ifdef __cplusplus
 }
