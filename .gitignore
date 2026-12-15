@@ -11,6 +11,12 @@ virtual_board/toolchain/
 **/build/
 **/.obj/
 cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+*_autogen/
+.qt/
+omni_transparent_build/
 *.o
 *.d
 *.a
