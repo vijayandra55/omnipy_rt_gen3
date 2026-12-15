@@ -1,0 +1,25 @@
+# ============================================================================
+# STM32F4 ARM Programmer — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of stm32f4_programmer.c!
+# ============================================================================
+
+BOARD_IP    ?=
+BOARD_PORT  ?=
+USE_TCP     ?=
+PROG_MODE   ?= swd
+DEFAULT_CMD ?= probe
+FLASH_ADDR  ?= 0x08000000UL
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+CF2 += -DSTM32_PROG_MODE=\"$(PROG_MODE)\"
+CF2 += -DSTM32_DEFAULT_CMD=\"$(DEFAULT_CMD)\"
+CF2 += -DSTM32_FLASH_ADDR=$(FLASH_ADDR)

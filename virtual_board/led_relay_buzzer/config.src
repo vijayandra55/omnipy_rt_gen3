@@ -1,0 +1,18 @@
+# ==============================================================================
+# config.src — Bare-Metal Application & BSP Source File List (No RTOS)
+# ==============================================================================
+# Add your own .c files below with:  SRC += src/my_module.c
+# Add assembly files (if any) with:  ASM_SRC += bsp/my_asm.s
+
+# Board Support Package (Cortex-M4 startup + SysTick + LED/Relay/Buzzer/SW2/USART6)
+SRC += bsp/startup_stm32f429.c
+SRC += bsp/board_bsp.c
+
+# User Bare-Metal Application (LED Blink + Relay + Buzzer + Debug6 UART Console)
+SRC += src/main.c
+
+# Optional assembly files
+ASM_SRC +=
+
+# Linker script (2 MB Flash @ 0x08000000, 256 KB SRAM @ 0x20000000)
+LINKERFILE = linker/stm32f429_flash.ld

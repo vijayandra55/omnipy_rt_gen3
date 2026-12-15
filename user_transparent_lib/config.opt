@@ -1,0 +1,6 @@
+# ============================================================================
+# user_transparent_lib — Compile-Time Options (included by Makefile)
+# ============================================================================
+
+CF1  = -O2 -Wall -Wextra -Werror -std=c11 -fPIC -pthread
+CF2 +=

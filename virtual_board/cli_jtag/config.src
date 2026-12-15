@@ -1,0 +1,4 @@
+CPP_SRC += main.cpp
+CPP_SRC += cli_menu.cpp
+CPP_SRC += jtag_client.cpp
+CPP_SRC += ini_file.cpp

@@ -1,0 +1,27 @@
+# ==============================================================================
+# config.src — Application, BSP & FreeRTOS Source File List
+# ==============================================================================
+# Add your own .c files below with:  SRC += src/my_task.c
+# Add assembly files (if any) with:  ASM_SRC += bsp/my_asm.s
+
+# Board Support Package (Cortex-M4 startup + LED/Relay/Buzzer/Switch/USART6)
+SRC += bsp/startup_stm32f429.c
+SRC += bsp/board_bsp.c
+
+# FreeRTOS V10.3.1 Real-Time Operating System Kernel (bundled in ./freertos)
+SRC += freertos/list.c
+SRC += freertos/queue.c
+SRC += freertos/tasks.c
+SRC += freertos/timers.c
+SRC += freertos/event_groups.c
+SRC += freertos/portable/GCC/ARM_CM3/port.c
+SRC += freertos/portable/MemMang/heap_4.c
+
+# User FreeRTOS Application (Tasks: LED Blink, Relay, Buzzer, Console/Switch)
+SRC += src/main.c
+
+# Optional assembly files
+ASM_SRC +=
+
+# Linker script (2 MB Flash @ 0x08000000, 256 KB SRAM @ 0x20000000)
+LINKERFILE = linker/stm32f429_flash.ld

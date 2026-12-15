@@ -1,0 +1,28 @@
+# ============================================================================
+# GPIO App — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of gpio_app.c!
+# Or override on command line: make clean all BOARD_IP=192.168.0.7
+# ============================================================================
+
+BOARD_IP   ?=
+BOARD_PORT ?=
+USE_TCP    ?=
+GPIO_CMD   ?=
+GPIO_PIN   ?=
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+ifneq ($(strip $(GPIO_CMD)),)
+  CF2 += -DGPIO_DEFAULT_CMD=\"$(GPIO_CMD)\"
+endif
+ifneq ($(strip $(GPIO_PIN)),)
+  CF2 += -DGPIO_DEFAULT_PIN=\"$(GPIO_PIN)\"
+endif

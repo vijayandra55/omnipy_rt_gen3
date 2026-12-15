@@ -1,0 +1,54 @@
+# ============================================================================
+# OmniPy RT2 — Git Ignore Rules
+# ============================================================================
+
+# Local downloaded Arm GNU Toolchain (installed via virtual_board/setup_tools.sh)
+toolchain/
+virtual_board/toolchain/
+
+# Build output directories & intermediate artifacts
+**/bin/
+**/build/
+**/.obj/
+cmake-build-*/
+*.o
+*.d
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.elf
+*.bin
+*.hex
+*.lss
+*.sym
+*.map
+.qmake.stash
+
+# Specific top-level / in-place compiled binaries
+user_transparent_lib/lib/test/run_tests
+user_transparent_app/jtag/omni_sjtag_openocd/omni_sjtag_bridge
+
+# Python cache & virtual environments
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Captured sensor / thermal runtime outputs
+virtual_board/flir_wifi_capture/*.png
+virtual_board/flir_wifi_capture/*.ppm
+virtual_board/flir_wifi_capture/*.csv
+user_transparent_app/**/*.ppm
+user_transparent_app/**/*.bmp
+user_transparent_app/**/*.csv
+
+# Editor & OS metadata
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

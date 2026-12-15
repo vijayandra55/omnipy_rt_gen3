@@ -1,0 +1,48 @@
+# ============================================================================
+# user_transparent_lib — Source Files (STM32F429 Hardware Peripheral Libraries)
+# ============================================================================
+
+# Z-Protocol Transport (Z-UDP / Z-TCP :15555, USB-CDC, Mode, LED, Buzzer, FLIR)
+SRC += lib/transport/ztransport.c
+
+# GPIO (Wiegand Port J4 / J3 ONLY: pins 0..5)
+SRC += lib/gpio/wiegand_gpio.c
+
+# TTL UART (STM32 USART1 on K3: PA9/PA10; USART3 ESP32 Wi-Fi excluded)
+SRC += lib/uart/usart1/usart1.c
+
+# RS485 Half-Duplex + OSDP (STM32 USART2 on J2: PD5/PD6)
+SRC += lib/rs485/usart2/rs485_usart2.c
+
+# Relay K1 (PD7 on J6)
+SRC += lib/relay/relay_k1.c
+
+# SPI Buses (STM32 SPI3 on MOD1/J10/J11 & SPI4 on U3)
+SRC += lib/spi/spi_common.c
+SRC += lib/spi/spi3/spi3.c
+SRC += lib/spi/spi4/spi4.c
+
+# I2C Buses (STM32 I2C1 on MOD1/J10/J11 & I2C2 on K4/J7)
+SRC += lib/i2c/i2c_common.c
+SRC += lib/i2c/i2c1/i2c1.c
+SRC += lib/i2c/i2c2/i2c2.c
+
+# ADC Channels (STM32 ADC1 PC0 & ADC2 PC1 on J5 + Internal Die Temp)
+SRC += lib/adc/adc_common.c
+SRC += lib/adc/adc1/adc1.c
+SRC += lib/adc/adc2/adc2.c
+
+# DAC Channels (STM32 DAC1 PA4 & DAC2 PA5 on J5 — Discrete & TIM6 DDS)
+SRC += lib/dac/dac_common.c
+SRC += lib/dac/dac1/dac1.c
+SRC += lib/dac/dac2/dac2.c
+
+# Wiegand Access Control Protocol & Port (J4 / J3)
+SRC += lib/wiegand/wiegand.c
+
+# JTAG / SWD Master (over Wiegand J4/J3), Firmware Programmer/Vault & JLayer v1
+SRC += lib/jtag/jtag.c
+SRC += lib/jtag/swd.c
+SRC += lib/jtag/jlayer.c
+SRC += lib/jtag/jtag_prog.c
+SRC += lib/jtag/sjtag.c

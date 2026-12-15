@@ -1,0 +1,7 @@
+# ============================================================================
+# MLX90640 Simple Sample — Source Files (included by Makefile)
+# ============================================================================
+
+SRC += mlx90640_simple_sample.c
+SRC += ../mlx90640_driver.c
+SRC += ../../common/thermal_utils.c

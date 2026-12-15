@@ -1,0 +1,40 @@
+# ============================================================================
+# LED App — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of led_app.c!
+# Or override on command line: make clean all BOARD_IP=192.168.0.7
+# ============================================================================
+
+BOARD_IP    ?=
+BOARD_PORT  ?=
+USE_TCP     ?=
+LED_CMD     ?=
+LED_INDEX   ?=
+LED_STATE   ?=
+LED_MS      ?=
+LED_CYCLES  ?=
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+ifneq ($(strip $(LED_CMD)),)
+  CF2 += -DLED_DEFAULT_CMD=\"$(LED_CMD)\"
+endif
+ifneq ($(strip $(LED_INDEX)),)
+  CF2 += -DLED_DEFAULT_INDEX=\"$(LED_INDEX)\"
+endif
+ifneq ($(strip $(LED_STATE)),)
+  CF2 += -DLED_DEFAULT_STATE=\"$(LED_STATE)\"
+endif
+ifneq ($(strip $(LED_MS)),)
+  CF2 += -DLED_DEFAULT_MS=$(LED_MS)U
+endif
+ifneq ($(strip $(LED_CYCLES)),)
+  CF2 += -DLED_DEFAULT_CYCLES=$(LED_CYCLES)
+endif

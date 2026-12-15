@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  host-sdk-and-apps:
+    name: Host SDK, Apps, OpenOCD Bridge & Tools (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build user_transparent_lib & run loopback tests
+        run: make test
+
+      - name: Build user_transparent_lib with CMake
+        run: |
+          cmake -S user_transparent_lib -B build_cmake
+          cmake --build build_cmake
+
+      - name: Build all C user_transparent_app applications
+        run: make apps
+
+      - name: Build OpenOCD/GDB SWD/JTAG bridge
+        run: make openocd-bridge
+
+      - name: Build virtual_board C++17 host tools (stm32_remote_jtag & cli_jtag)
+        run: make tools
+
+      - name: Syntax-check Python host utilities
+        run: |
+          python3 -m py_compile \
+            virtual_board/tools/stm32_remote_jtag.py \
+            virtual_board/micropython_samples/run_mpy.py \
+            virtual_board/flir_wifi_capture/wifi_bus.py \
+            virtual_board/flir_wifi_capture/flir_capture.py
+
+  qt-jtag-programmer-gui:
+    name: Qt6 JTAG/SWD Mass Programmer GUI (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt6 development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qmake6
+
+      - name: Build Qt6 Mass Programmer GUI
+        run: make jtag-gui
+
+  stm32-firmware-samples:
+    name: STM32F429 Bare-Metal & FreeRTOS Samples (arm-none-eabi-gcc)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arm GNU Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
+
+      - name: Build led_blink (Bare-Metal)
+        run: make -C virtual_board/led_blink all
+
+      - name: Build led_relay_buzzer (Bare-Metal)
+        run: make -C virtual_board/led_relay_buzzer all
+
+      - name: Build freertos_led_relay_buzzer (FreeRTOS V10.3.1)
+        run: make -C virtual_board/freertos_led_relay_buzzer all

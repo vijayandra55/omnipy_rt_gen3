@@ -1,0 +1,172 @@
+# OmniPy STM32F429 SDK — Toolchain & Setup Guide (`README.tools`)
+
+New to ARM embedded development or FreeRTOS? This guide walks you through **everything you need** to compile, program, and debug STM32F429 firmware on your computer — with **zero root (`sudo`) access required** and a one-line setup script that installs everything cleanly inside this folder.
+
+---
+
+## 1. What Tools Do You Need (and Why)?
+
+| Tool | What It Does | How It Gets Installed |
+|---|---|---|
+| **Arm GNU Toolchain (`arm-none-eabi-gcc`)** | Open-source cross-compiler that turns C code on your PC into STM32F429 ARM Cortex-M4 machine code (`.elf`, `.bin`, `.hex`) | Installed automatically into `./toolchain/arm-gnu-toolchain/` by `source setup_tools.sh` |
+| **Remote JTAG Interface Tool (`stm32_remote_jtag`)** | Sends your compiled `.bin` over Wi-Fi/LAN Port `15554` to the **Omnipy RT** Android Emulator (or PC QEMU Emulator), controls breakpoints/registers, and streams Debug6 UART output | Built automatically into `./tools/bin/stm32_remote_jtag` (pure Python 3 fallback `./tools/stm32_remote_jtag.py` also included) |
+| **Raw JTAG / Boundary Scan CLI (`cli_jtag`)** | Interactive menu & CLI over Port `4545` for JTAG TAP scan, 100-pin LQFP-100 Boundary Scan (`BSR`/`EXTEST`), CoreSight DAP access, and raw JTAG flash programming | Built automatically into `./cli_jtag/bin/cli_jtag` (standalone MIT-licensed C++17 source in `./cli_jtag/`) |
+| **GNU `make` & `python3`** | Runs build scripts (`makefile`) and optional Python JTAG client | Pre-installed on most Linux/macOS machines (one-line install below if missing) |
+
+---
+
+## 2. Easiest Setup (Recommended): One-Command Local Install
+
+Open a terminal inside the `omni_distribution` folder and **source** `setup_tools.sh`:
+
+```bash
+cd omni_distribution
+source setup_tools.sh
+```
+
+> **Why `source setup_tools.sh` instead of `./setup_tools.sh`?**
+> Using `source` (or `. ./setup_tools.sh`) installs all tools locally inside this directory **and** adds `arm-none-eabi-gcc` and `stm32_remote_jtag` directly to your current terminal's `PATH` so you can run them right away.
+
+### What `source setup_tools.sh` Does Automatically
+1. Detects your OS and CPU architecture (`Linux x86_64`, `Linux aarch64`, `macOS Apple Silicon`, or `macOS Intel`).
+2. Downloads the official open-source **Arm GNU Toolchain (`14.2.rel1`, `arm-none-eabi`)** from `developer.arm.com` and extracts it into `./toolchain/arm-gnu-toolchain/` (no `sudo` needed; nothing outside this folder is touched).
+3. Compiles the native C++ Remote JTAG utilities into `./tools/bin/stm32_remote_jtag`, `./tools/bin/libjlayer_client.a`, and `./cli_jtag/bin/cli_jtag`.
+4. Exports `PATH`, `OMNI_SDK_ROOT`, and `TOOLCHAIN` in your current shell.
+
+### Running It Again in a New Terminal
+Once downloaded, `source setup_tools.sh` finishes in **under 0.1 seconds** (it skips re-downloading and immediately re-activates your `PATH`).
+Even if you forget to source it in a new terminal, all project `config.inc` and `makefile` files **automatically detect `./toolchain/arm-gnu-toolchain/` and `./tools/bin/stm32_remote_jtag`**!
+
+### Useful Script Flags
+```bash
+source setup_tools.sh --check   # Show installed tool status without downloading
+source setup_tools.sh --force   # Force re-download of ARM GCC and rebuild tools/
+ARM_GNU_VER=15.2.rel1 source setup_tools.sh   # Install a specific Arm GNU release
+```
+
+---
+
+## 3. Prerequisite Host Packages (If Your OS Is Fresh)
+
+Before running `source setup_tools.sh`, make sure `curl`, `xz`, `make`, `g++`, and `python3` are installed:
+
+- **Ubuntu / Debian / Windows WSL2**:
+  ```bash
+  sudo apt update && sudo apt install -y build-essential curl xz-utils python3
+  ```
+- **Fedora / RHEL**:
+  ```bash
+  sudo dnf install -y gcc-c++ make curl xz python3
+  ```
+- **Arch Linux**:
+  ```bash
+  sudo pacman -S --needed base-devel curl xz python
+  ```
+- **macOS**:
+  ```bash
+  xcode-select --install
+  brew install xz python3
+  ```
+- **Windows Users**:
+  The smoothest experience is **WSL2 (Ubuntu)** — open PowerShell as Administrator, run `wsl --install`, reboot, open **Ubuntu**, and follow the Ubuntu command above!
+
+---
+
+## 4. Manual Download of Open-Source Arm GNU Toolchain (Optional)
+
+If you prefer to download the official open-source ARM GCC compiler manually instead of using `setup_tools.sh`:
+
+1. Visit the official Arm Downloads portal:
+   **https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads**
+2. Or download the verified `14.2.rel1` release directly for your platform:
+   - **Linux x86_64**:
+     `https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz`
+   - **Linux ARM64 (`aarch64`)**:
+     `https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-aarch64-arm-none-eabi.tar.xz`
+   - **macOS Apple Silicon (`arm64`)**:
+     `https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-darwin-arm64-arm-none-eabi.tar.xz`
+   - **macOS Intel (`x86_64`)**:
+     `https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-darwin-x86_64-arm-none-eabi.tar.xz`
+3. Extract into `omni_distribution/toolchain/arm-gnu-toolchain`:
+   ```bash
+   mkdir -p toolchain
+   tar -xJf arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi.tar.xz -C toolchain
+   mv toolchain/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi toolchain/arm-gnu-toolchain
+   ```
+4. Build the Remote JTAG interface utilities:
+   ```bash
+   (cd tools && ./compile.sh)
+   (cd cli_jtag && ./compile.sh)
+   ```
+
+### Alternative: OS Package Manager (System-Wide Install)
+If you already prefer system packages (no local `./toolchain/` folder needed):
+- **Ubuntu / Debian / WSL2**: `sudo apt install -y gcc-arm-none-eabi binutils-arm-none-eabi`
+- **macOS (Homebrew)**: `brew install --cask gcc-arm-embedded`
+- **Fedora**: `sudo dnf install -y arm-none-eabi-gcc-cs arm-none-eabi-binutils`
+
+All project `config.inc` files automatically find `arm-none-eabi-gcc` on your `$PATH` if `./toolchain/` is not present.
+
+---
+
+## 5. Verify Your Installation & Flash Your First Program
+
+1. **Confirm the compiler and JTAG tools work**:
+   ```bash
+   arm-none-eabi-gcc --version
+   stm32_remote_jtag --help
+   cli_jtag --help
+   ```
+2. **Prepare the Omnipy RT Android Emulator**:
+   - Open **Omnipy RT** on your phone → **LAUNCH EMU MODE** → **Board** tab.
+   - Flip **BOARD SWITCH** from **Pos 1 (`OMNIPY WIFI`)** to **Pos 2 (`REMOTE JTAG`)**.
+   - Note your phone's Wi-Fi IP from the **WiFi** tab (for example `192.168.0.213`).
+3. **Compile & run the FreeRTOS LED / Relay / Buzzer project**:
+   ```bash
+   cd freertos_led_relay_buzzer
+   ./compile.sh
+   ./run.sh 192.168.0.213
+   ```
+4. **Or try the bare-metal (no-RTOS) version**:
+   ```bash
+   cd ../led_relay_buzzer
+   ./compile.sh
+   ./run.sh 192.168.0.213
+   ```
+5. **Try interactive step-by-step JTAG debugging**:
+   ```bash
+   ./run_debug.sh 192.168.0.213
+   ```
+
+---
+
+## 6. Optional: Flashing a Physical STM32F429 Board (ST-LINK/V2.1)
+
+When you graduate from the emulator to a physical OmniPy STM32F429 board connected via USB ST-LINK:
+- **Ubuntu / Debian**: `sudo apt install -y stlink-tools openocd`
+- **Flash compiled `.bin`**:
+  ```bash
+  st-flash write bin/user_app.bin 0x08000000
+  st-flash reset
+  ```
+
+---
+
+## 7. Uninstalling / Cleaning Up
+
+Because `setup_tools.sh` installs everything locally inside `omni_distribution/`, cleaning up is completely self-contained:
+
+```bash
+rm -rf toolchain/ tools/bin/ cli_jtag/bin/
+```
+
+---
+
+## 8. Quick Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `arm-none-eabi-gcc: command not found` | Run `source setup_tools.sh` from the `omni_distribution/` root folder. |
+| `Connection refused` on port `15554` | Check that your Android **Omnipy RT** **BOARD SWITCH** is flipped to **Pos 2 (`REMOTE JTAG`)**. Port `15554` is intentionally closed in Pos 1 (`OMNIPY WIFI`). |
+| Wrong IP / timeout | Verify your phone and PC are on the same Wi-Fi network, check the phone IP in the **WiFi** tab, and pass it as `./program.sh <phone-ip>` or edit `emulator.ini`. |
+| Want to use your own custom ARM GCC path | Run `make TOOLCHAIN=/path/to/bin/arm-none-eabi` (or export `TOOLCHAIN=...`). |

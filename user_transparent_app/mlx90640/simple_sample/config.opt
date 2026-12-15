@@ -1,0 +1,26 @@
+# ============================================================================
+# MLX90640 Simple Sample — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of mlx90640_simple_sample.c!
+# Or override via make: `make clean all BOARD_IP=192.168.0.7 I2C_BUS=2`
+# ============================================================================
+
+BOARD_IP    ?=
+BOARD_PORT  ?=
+USE_TCP     ?=
+I2C_BUS     ?= 1
+EMISSIVITY  ?= 0.95f
+OUT_PREFIX  ?= mlx90640_simple
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+CF2 += -DMLX_I2C_BUS=$(I2C_BUS)U
+CF2 += -DMLX_EMISSIVITY=$(EMISSIVITY)
+CF2 += -DMLX_OUT_PREFIX=\"$(OUT_PREFIX)\"

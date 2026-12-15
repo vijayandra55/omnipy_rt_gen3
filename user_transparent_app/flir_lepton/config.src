@@ -1,0 +1,7 @@
+# ============================================================================
+# FLIR Lepton App — Source Files (included by Makefile)
+# Add your own .c files to SRC += ... or .cpp files to CPP_SRC += ...
+# ============================================================================
+
+SRC += flir_lepton_app.c
+SRC += ../common/thermal_utils.c

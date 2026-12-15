@@ -1,0 +1,36 @@
+# ============================================================================
+# RS232 App — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of rs232_app.c!
+# Or override on command line: make clean all BOARD_IP=192.168.0.7
+# ============================================================================
+
+BOARD_IP   ?=
+BOARD_PORT ?=
+USE_TCP    ?=
+RS232_CMD  ?=
+RS232_BAUD ?=
+RS232_FMT  ?=
+RS232_EOL  ?=
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+ifneq ($(strip $(RS232_CMD)),)
+  CF2 += -DRS232_DEFAULT_CMD=\"$(RS232_CMD)\"
+endif
+ifneq ($(strip $(RS232_BAUD)),)
+  CF2 += -DRS232_DEFAULT_BAUD=$(RS232_BAUD)U
+endif
+ifneq ($(strip $(RS232_FMT)),)
+  CF2 += -DRS232_DEFAULT_FMT=\"$(RS232_FMT)\"
+endif
+ifneq ($(strip $(RS232_EOL)),)
+  CF2 += -DRS232_DEFAULT_EOL=\"$(RS232_EOL)\"
+endif

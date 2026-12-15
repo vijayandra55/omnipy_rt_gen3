@@ -1,0 +1,32 @@
+# ============================================================================
+# OmniPy JTAG / SWD Mass Programmer Qt GUI Makefile (Qt6 / Qt5 compatible)
+# ============================================================================
+
+LIB_ROOT := ../../../user_transparent_lib
+QMAKE    := $(shell command -v qmake6 2>/dev/null || command -v qmake 2>/dev/null)
+BUILD_MK := build/Makefile.qt
+
+.PHONY: all lib clean run
+
+all: lib bin/omni_jtag_programmer_gui
+
+lib:
+	$(MAKE) -C $(LIB_ROOT) static
+
+$(BUILD_MK): omni_jtag_programmer.pro
+	@if [ -z "$(QMAKE)" ]; then \
+		echo "ERROR: Neither qmake6 nor qmake found. Install qt6-base-dev or qtbase5-dev."; \
+		exit 1; \
+	fi
+	@mkdir -p build bin
+	cd build && $(QMAKE) ../omni_jtag_programmer.pro -o Makefile.qt
+
+bin/omni_jtag_programmer_gui: $(BUILD_MK) main.cpp mainwindow.hpp mainwindow.cpp worker.hpp worker.cpp $(LIB_ROOT)/lib/libomni_transparent.a
+	$(MAKE) -C build -f Makefile.qt
+
+run: all
+	./bin/omni_jtag_programmer_gui
+
+clean:
+	@if [ -f $(BUILD_MK) ]; then $(MAKE) -C build -f Makefile.qt distclean >/dev/null 2>&1 || true; fi
+	rm -rf build bin

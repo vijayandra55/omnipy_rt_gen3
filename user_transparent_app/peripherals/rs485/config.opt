@@ -1,0 +1,32 @@
+# ============================================================================
+# RS485 App — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of rs485_app.c!
+# Or override on command line: make clean all BOARD_IP=192.168.0.7
+# ============================================================================
+
+BOARD_IP   ?=
+BOARD_PORT ?=
+USE_TCP    ?=
+RS485_CMD  ?=
+RS485_BAUD ?=
+RS485_FMT  ?=
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+ifneq ($(strip $(RS485_CMD)),)
+  CF2 += -DRS485_DEFAULT_CMD=\"$(RS485_CMD)\"
+endif
+ifneq ($(strip $(RS485_BAUD)),)
+  CF2 += -DRS485_DEFAULT_BAUD=$(RS485_BAUD)U
+endif
+ifneq ($(strip $(RS485_FMT)),)
+  CF2 += -DRS485_DEFAULT_FMT=\"$(RS485_FMT)\"
+endif

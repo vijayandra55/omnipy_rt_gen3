@@ -1,0 +1,21 @@
+# ============================================================================
+# RISC-V JTAG Programmer — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of riscv_programmer.c!
+# ============================================================================
+
+BOARD_IP    ?=
+BOARD_PORT  ?=
+USE_TCP     ?=
+DEFAULT_CMD ?= probe
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+CF2 += -DRISCV_DEFAULT_CMD=\"$(DEFAULT_CMD)\"

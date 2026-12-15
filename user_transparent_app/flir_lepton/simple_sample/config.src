@@ -1,0 +1,6 @@
+# ============================================================================
+# FLIR Simple Sample — Source Files (included by Makefile)
+# ============================================================================
+
+SRC += flir_simple_sample.c
+SRC += ../../common/thermal_utils.c

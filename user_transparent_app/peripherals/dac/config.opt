@@ -1,0 +1,40 @@
+# ============================================================================
+# DAC App — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of dac_app.c!
+# Or override on command line: make clean all BOARD_IP=192.168.0.7
+# ============================================================================
+
+BOARD_IP    ?=
+BOARD_PORT  ?=
+USE_TCP     ?=
+DAC_CMD     ?=
+DAC_CH      ?=
+DAC_VOLTS   ?=
+DAC_SHAPE   ?=
+DAC_FREQ_HZ ?=
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+ifneq ($(strip $(DAC_CMD)),)
+  CF2 += -DDAC_DEFAULT_CMD=\"$(DAC_CMD)\"
+endif
+ifneq ($(strip $(DAC_CH)),)
+  CF2 += -DDAC_DEFAULT_CH=\"$(DAC_CH)\"
+endif
+ifneq ($(strip $(DAC_VOLTS)),)
+  CF2 += -DDAC_DEFAULT_VOLTS=$(DAC_VOLTS)
+endif
+ifneq ($(strip $(DAC_SHAPE)),)
+  CF2 += -DDAC_DEFAULT_SHAPE=\"$(DAC_SHAPE)\"
+endif
+ifneq ($(strip $(DAC_FREQ_HZ)),)
+  CF2 += -DDAC_DEFAULT_FREQ_HZ=$(DAC_FREQ_HZ)
+endif

@@ -1,0 +1,36 @@
+# ============================================================================
+# SPI App — Optional Build-Time Overrides (included by Makefile)
+#
+# Leave BOARD_IP empty to use OMNI_BOARD_IP defined at line 1 of spi_app.c!
+# Or override on command line: make clean all BOARD_IP=192.168.0.7
+# ============================================================================
+
+BOARD_IP   ?=
+BOARD_PORT ?=
+USE_TCP    ?=
+SPI_CMD    ?=
+SPI_BUS    ?=
+SPI_MODE   ?=
+SPI_CLK_HZ ?=
+
+ifneq ($(strip $(BOARD_IP)),)
+  CF2 += -DOMNI_BOARD_IP=\"$(BOARD_IP)\"
+endif
+ifneq ($(strip $(BOARD_PORT)),)
+  CF2 += -DOMNI_BOARD_PORT=$(BOARD_PORT)U
+endif
+ifneq ($(strip $(USE_TCP)),)
+  CF2 += -DOMNI_USE_TCP=$(USE_TCP)
+endif
+ifneq ($(strip $(SPI_CMD)),)
+  CF2 += -DSPI_DEFAULT_CMD=\"$(SPI_CMD)\"
+endif
+ifneq ($(strip $(SPI_BUS)),)
+  CF2 += -DSPI_DEFAULT_BUS=$(SPI_BUS)U
+endif
+ifneq ($(strip $(SPI_MODE)),)
+  CF2 += -DSPI_DEFAULT_MODE=$(SPI_MODE)U
+endif
+ifneq ($(strip $(SPI_CLK_HZ)),)
+  CF2 += -DSPI_DEFAULT_CLK_HZ=$(SPI_CLK_HZ)U
+endif
