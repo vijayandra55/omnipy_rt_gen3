@@ -201,7 +201,7 @@ set "PKG_NAME=%~1"
 set "PKG_ID=%~2"
 echo   -^> Installing/checking %PKG_NAME% (%PKG_ID%)...
 winget list --exact --id "%PKG_ID%" >nul 2>&1
-if not errorlevel 1 (
+if "!ERRORLEVEL!"=="0" (
     echo      Already installed: %PKG_NAME%
     exit /b 0
 )
