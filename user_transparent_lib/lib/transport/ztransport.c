@@ -67,6 +67,9 @@ struct omni_device {
 
     struct sockaddr_in udp_peer;
     socklen_t          udp_peer_len;
+    struct sockaddr_in udp_last_from;
+    socklen_t          udp_last_from_len;
+    bool               has_udp_from;
 
     uint8_t      rx_buf[RX_RING_CAP];
     size_t       rx_len;
@@ -263,6 +266,17 @@ static bool send_ack(omni_device_t *dev, uint16_t mid, uint16_t crc, uint16_t pk
     ack[5] = (uint8_t)(crc & 0xFFU);
     ack[6] = (uint8_t)((pkt_len >> 8) & 0xFFU);
     ack[7] = (uint8_t)(pkt_len & 0xFFU);
+    if (dev->is_udp && dev->has_udp_from) {
+#ifdef _WIN32
+        int n = sendto(dev->sock, (const char *)ack, (int)sizeof(ack), 0,
+                       (const struct sockaddr *)&dev->udp_last_from, (int)dev->udp_last_from_len);
+        return (n == (int)sizeof(ack));
+#else
+        ssize_t n = sendto(dev->sock, ack, sizeof(ack), 0,
+                           (const struct sockaddr *)&dev->udp_last_from, dev->udp_last_from_len);
+        return (n == (ssize_t)sizeof(ack));
+#endif
+    }
     return send_raw(dev, ack, sizeof(ack));
 }
 
@@ -300,7 +314,13 @@ static int recv_raw(omni_device_t *dev, uint8_t *buf, size_t cap, uint32_t timeo
         struct sockaddr_in from;
         int flen = (int)sizeof(from);
         int n = recvfrom(dev->sock, (char *)buf, (int)cap, 0, (struct sockaddr *)&from, &flen);
-        return (n > 0) ? n : 0;
+        if (n > 0) {
+            dev->udp_last_from     = from;
+            dev->udp_last_from_len = (socklen_t)flen;
+            dev->has_udp_from      = true;
+            return n;
+        }
+        return 0;
     } else {
         int n = recv(dev->sock, (char *)buf, (int)cap, 0);
         if (n == 0) return -1;
@@ -327,6 +347,11 @@ static int recv_raw(omni_device_t *dev, uint8_t *buf, size_t cap, uint32_t timeo
         if (n < 0) {
             if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return 0;
             return -1;
+        }
+        if (n > 0) {
+            dev->udp_last_from     = from;
+            dev->udp_last_from_len = flen;
+            dev->has_udp_from      = true;
         }
         return (int)n;
     } else if (dev->is_serial) {
@@ -1098,11 +1123,15 @@ omni_status_t omni_flir_pull_frame(omni_device_t *dev,
                                                 OMNI_CMD_PERIPH_MODE,
                                                 rx_chunk, sizeof(rx_chunk), &rlen, 2500U);
         if (st != OMNI_OK) return st;
-        if (rlen < 32U + OMNI_FLIR_CHUNK_BYTES) return OMNI_ERR_PROTOCOL;
+        if (rlen < 32U) return OMNI_ERR_PROTOCOL;
 
         const omni_wire_mode_t *hdr = (const omni_wire_mode_t *)rx_chunk;
         if (hdr->status == -10) return OMNI_ERR_PYTHON_ACTIVE;
+        if (hdr->status == -11) return OMNI_ERR_MODE_MISMATCH;
+        if (hdr->status == -3)  return OMNI_ERR_TIMEOUT;
         if (hdr->status != 0)   return OMNI_ERR_HW;
+
+        if (rlen < 32U + OMNI_FLIR_CHUNK_BYTES) return OMNI_ERR_PROTOCOL;
 
         if (chunk == 0U && out_meta) {
             uint16_t fpa_dk = (uint16_t)((uint16_t)hdr->reserved[4] | ((uint16_t)hdr->reserved[5] << 8));

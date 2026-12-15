@@ -3,17 +3,34 @@
 # Keeps user_transparent_lib/ clean with a single `lib/` directory.
 # ============================================================================
 
-CPP       = g++
-CC        = gcc
-AR        = ar
+CPP       ?= g++
+CC        ?= gcc
+AR        ?= ar
 RM        = rm
 
 OUTDIR    = lib/.obj
 OUTPUT    = libomni_transparent
 
+# Cross-platform target OS detection (native Windows/Linux & MinGW cross-compile)
+TARGET_MACHINE := $(shell $(CC) -dumpmachine 2>/dev/null)
+ifeq ($(strip $(TARGET_MACHINE)),)
+  ifeq ($(OS),Windows_NT)
+    IS_WINDOWS := 1
+  endif
+else ifneq (,$(findstring mingw,$(TARGET_MACHINE))$(findstring msys,$(TARGET_MACHINE))$(findstring cygwin,$(TARGET_MACHINE))$(findstring windows,$(TARGET_MACHINE)))
+  IS_WINDOWS := 1
+endif
+
+ifeq ($(IS_WINDOWS),1)
+  EXE_EXT   := .exe
+  SHARED_SO := lib/$(OUTPUT).dll
+else
+  EXE_EXT   :=
+  SHARED_SO := lib/$(OUTPUT).so
+endif
+
 STATIC_A  = lib/$(OUTPUT).a
-SHARED_SO = lib/$(OUTPUT).so
-TEST_BIN  = lib/test/run_tests
+TEST_BIN  = lib/test/run_tests$(EXE_EXT)
 
 include config.opt
 include config.inc
@@ -80,4 +97,4 @@ createdirs:
 
 clean:
 	@echo "$(MSG_CLEANING)"
-	$(RM) -rf $(OUTDIR) $(STATIC_A) $(SHARED_SO) $(TEST_BIN)
+	$(RM) -rf $(OUTDIR) $(STATIC_A) lib/$(OUTPUT).so lib/$(OUTPUT).dll lib/test/run_tests lib/test/run_tests.exe

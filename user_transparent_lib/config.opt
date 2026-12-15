@@ -2,5 +2,9 @@
 # user_transparent_lib — Compile-Time Options (included by Makefile)
 # ============================================================================
 
-CF1  = -O2 -Wall -Wextra -Werror -std=c11 -fPIC -pthread
+ifeq ($(IS_WINDOWS),1)
+  CF1  = -O2 -Wall -Wextra -Werror -std=c11
+else
+  CF1  = -O2 -Wall -Wextra -Werror -std=c11 -fPIC -pthread
+endif
 CF2 +=

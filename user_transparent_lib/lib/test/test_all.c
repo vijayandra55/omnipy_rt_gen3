@@ -1,8 +1,10 @@
-#ifndef _POSIX_C_SOURCE
-  #define _POSIX_C_SOURCE 200809L
-#endif
-#ifndef _DEFAULT_SOURCE
-  #define _DEFAULT_SOURCE
+#if !defined(_WIN32)
+  #ifndef _POSIX_C_SOURCE
+    #define _POSIX_C_SOURCE 200809L
+  #endif
+  #ifndef _DEFAULT_SOURCE
+    #define _DEFAULT_SOURCE
+  #endif
 #endif
 
 #include "omni_transparent.h"
@@ -14,14 +16,72 @@
 #include <string.h>
 #include <math.h>
 #include <errno.h>
-#include <unistd.h>
-#include <poll.h>
-#include <pthread.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <arpa/inet.h>
+
+#ifdef _WIN32
+  #define WIN32_LEAN_AND_MEAN
+  #include <winsock2.h>
+  #include <ws2tcpip.h>
+  #include <windows.h>
+  typedef SOCKET           test_sock_t;
+  typedef CRITICAL_SECTION test_mutex_t;
+  typedef HANDLE           test_thread_t;
+  typedef DWORD            test_thread_ret_t;
+  #define TEST_THREAD_CC   WINAPI
+  #define TEST_THREAD_OK   0UL
+  #define TEST_INV_SOCK    INVALID_SOCKET
+  #define TEST_SEND_FLAGS  0
+  static inline void test_close_sock(test_sock_t s) { closesocket(s); }
+  static inline void test_mutex_init(test_mutex_t *m) { InitializeCriticalSection(m); }
+  static inline void test_mutex_lock(test_mutex_t *m) { EnterCriticalSection(m); }
+  static inline void test_mutex_unlock(test_mutex_t *m) { LeaveCriticalSection(m); }
+  static inline void test_mutex_destroy(test_mutex_t *m) { DeleteCriticalSection(m); }
+  static inline bool test_thread_start(test_thread_t *t, DWORD (WINAPI *fn)(LPVOID), void *arg) {
+      *t = CreateThread(NULL, 0, fn, arg, 0, NULL);
+      return (*t != NULL);
+  }
+  static inline void test_thread_join(test_thread_t t) {
+      if (t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
+  }
+  static inline int test_poll_read(test_sock_t s, int timeout_ms) {
+      fd_set rfds;
+      FD_ZERO(&rfds);
+      FD_SET(s, &rfds);
+      struct timeval tv;
+      tv.tv_sec  = timeout_ms / 1000;
+      tv.tv_usec = (timeout_ms % 1000) * 1000;
+      return select(0, &rfds, NULL, NULL, &tv);
+  }
+#else
+  #include <unistd.h>
+  #include <poll.h>
+  #include <pthread.h>
+  #include <sys/types.h>
+  #include <sys/socket.h>
+  #include <netinet/in.h>
+  #include <netinet/tcp.h>
+  #include <arpa/inet.h>
+  typedef int             test_sock_t;
+  typedef pthread_mutex_t test_mutex_t;
+  typedef pthread_t       test_thread_t;
+  typedef void *          test_thread_ret_t;
+  #define TEST_THREAD_CC
+  #define TEST_THREAD_OK  NULL
+  #define TEST_INV_SOCK   (-1)
+  #define TEST_SEND_FLAGS MSG_NOSIGNAL
+  static inline void test_close_sock(test_sock_t s) { close(s); }
+  static inline void test_mutex_init(test_mutex_t *m) { pthread_mutex_init(m, NULL); }
+  static inline void test_mutex_lock(test_mutex_t *m) { pthread_mutex_lock(m); }
+  static inline void test_mutex_unlock(test_mutex_t *m) { pthread_mutex_unlock(m); }
+  static inline void test_mutex_destroy(test_mutex_t *m) { pthread_mutex_destroy(m); }
+  static inline bool test_thread_start(test_thread_t *t, void *(*fn)(void *), void *arg) {
+      return pthread_create(t, NULL, fn, arg) == 0;
+  }
+  static inline void test_thread_join(test_thread_t t) { pthread_join(t, NULL); }
+  static inline int test_poll_read(test_sock_t s, int timeout_ms) {
+      struct pollfd pfd = { s, POLLIN, 0 };
+      return poll(&pfd, 1, timeout_ms);
+  }
+#endif
 
 /* ============================================================================
  * Minimal Test Harness Macros
@@ -399,14 +459,14 @@ static void mock_jtag_on_tck_fall(mock_jtag_chain_t *j)
  * ============================================================================ */
 
 typedef struct {
-    pthread_mutex_t    mtx;
+    test_mutex_t       mtx;
     volatile int       stop;
     uint16_t           udp_port;
     uint16_t           tcp_port;
-    int                udp_fd;
-    int                tcp_fd;
-    pthread_t          udp_thr;
-    pthread_t          tcp_thr;
+    test_sock_t        udp_fd;
+    test_sock_t        tcp_fd;
+    test_thread_t      udp_thr;
+    test_thread_t      tcp_thr;
 
     /* Simulated board peripheral state */
     uint8_t            board_mode;
@@ -444,9 +504,9 @@ typedef struct {
 static void mock_board_init(mock_board_t *b)
 {
     memset(b, 0, sizeof(*b));
-    pthread_mutex_init(&b->mtx, NULL);
-    b->udp_fd = -1;
-    b->tcp_fd = -1;
+    test_mutex_init(&b->mtx);
+    b->udp_fd = TEST_INV_SOCK;
+    b->tcp_fd = TEST_INV_SOCK;
     b->usart1_baud = 115200U;
     b->i2c1_regs[0x75] = 0x71U; /* MPU9250 WHO_AM_I */
     b->i2c1_reg16      = 0x0006U; /* FLIR CCI STATUS ready */
@@ -459,7 +519,7 @@ static size_t mock_handle_z_cmd(mock_board_t *b, uint16_t cmd,
                                 const uint8_t *req_pay, uint16_t req_len,
                                 uint8_t *resp_pay, size_t resp_cap)
 {
-    pthread_mutex_lock(&b->mtx);
+    test_mutex_lock(&b->mtx);
     size_t rlen = 0;
 
     switch (cmd) {
@@ -862,7 +922,7 @@ static size_t mock_handle_z_cmd(mock_board_t *b, uint16_t cmd,
         break;
     }
 
-    pthread_mutex_unlock(&b->mtx);
+    test_mutex_unlock(&b->mtx);
     return rlen;
 }
 
@@ -893,19 +953,18 @@ static size_t build_mock_z_resp(uint8_t *out, uint16_t cmd, uint16_t mid,
     return total_len;
 }
 
-static void *mock_udp_thread(void *arg)
+static test_thread_ret_t TEST_THREAD_CC mock_udp_thread(void *arg)
 {
     mock_board_t *b = (mock_board_t *)arg;
     uint8_t rx[2048], pay[1400], tx[1500];
     uint16_t resp_mid = 1;
 
     while (!b->stop) {
-        struct pollfd pfd = { b->udp_fd, POLLIN, 0 };
-        if (poll(&pfd, 1, 20) <= 0) continue;
+        if (test_poll_read(b->udp_fd, 20) <= 0) continue;
 
         struct sockaddr_in cli;
         socklen_t clen = sizeof(cli);
-        ssize_t n = recvfrom(b->udp_fd, rx, sizeof(rx), 0, (struct sockaddr *)&cli, &clen);
+        int n = (int)recvfrom(b->udp_fd, (char *)rx, (int)sizeof(rx), 0, (struct sockaddr *)&cli, &clen);
         if (n < 8 || rx[0] != OMNI_Z_HEADER_BYTE) continue;
         if (rx[1] == OMNI_Z_PKT_ACK) continue;
         if (rx[1] != OMNI_Z_PKT_NORMAL || n < 16) continue;
@@ -918,52 +977,50 @@ static void *mock_udp_thread(void *arg)
 
         /* Send Z-Layer ACK first */
         uint8_t ack[8] = { OMNI_Z_HEADER_BYTE, OMNI_Z_PKT_ACK, rx[2], rx[3], rx[4], rx[5], rx[6], rx[7] };
-        (void)sendto(b->udp_fd, ack, sizeof(ack), 0, (struct sockaddr *)&cli, clen);
+        (void)sendto(b->udp_fd, (const char *)ack, (int)sizeof(ack), 0, (struct sockaddr *)&cli, clen);
 
         uint16_t cmd     = (uint16_t)((uint16_t)rx[8] | ((uint16_t)rx[9] << 8));
         uint16_t req_len = (uint16_t)((uint16_t)rx[12] | ((uint16_t)rx[13] << 8));
         size_t rlen      = mock_handle_z_cmd(b, cmd, rx + 16, req_len, pay, sizeof(pay));
         size_t tlen      = build_mock_z_resp(tx, cmd, resp_mid++, pay, (uint16_t)rlen);
         (void)mid;
-        (void)sendto(b->udp_fd, tx, tlen, 0, (struct sockaddr *)&cli, clen);
+        (void)sendto(b->udp_fd, (const char *)tx, (int)tlen, 0, (struct sockaddr *)&cli, clen);
     }
-    return NULL;
+    return TEST_THREAD_OK;
 }
 
-static bool tcp_send_all(int fd, const uint8_t *buf, size_t len)
+static bool tcp_send_all(test_sock_t fd, const uint8_t *buf, size_t len)
 {
     size_t sent = 0;
     while (sent < len) {
-        ssize_t n = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
+        int n = (int)send(fd, (const char *)(buf + sent), (int)(len - sent), TEST_SEND_FLAGS);
         if (n <= 0) return false;
         sent += (size_t)n;
     }
     return true;
 }
 
-static void *mock_tcp_thread(void *arg)
+static test_thread_ret_t TEST_THREAD_CC mock_tcp_thread(void *arg)
 {
     mock_board_t *b = (mock_board_t *)arg;
     uint8_t pay[1400], tx[1500];
     uint16_t resp_mid = 1;
 
     while (!b->stop) {
-        struct pollfd pfd = { b->tcp_fd, POLLIN, 0 };
-        if (poll(&pfd, 1, 20) <= 0) continue;
+        if (test_poll_read(b->tcp_fd, 20) <= 0) continue;
 
-        int cli = accept(b->tcp_fd, NULL, NULL);
-        if (cli < 0) continue;
+        test_sock_t cli = accept(b->tcp_fd, NULL, NULL);
+        if (cli == TEST_INV_SOCK) continue;
         int nodelay = 1;
-        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, (const char *)&nodelay, sizeof(nodelay));
 
         uint8_t buf[4096];
         size_t blen = 0;
         while (!b->stop) {
-            struct pollfd cpfd = { cli, POLLIN, 0 };
-            int pr = poll(&cpfd, 1, 20);
+            int pr = test_poll_read(cli, 20);
             if (pr == 0) continue;
             if (pr < 0) break;
-            ssize_t n = recv(cli, buf + blen, sizeof(buf) - blen, 0);
+            int n = (int)recv(cli, (char *)(buf + blen), (int)(sizeof(buf) - blen), 0);
             if (n <= 0) break;
             blen += (size_t)n;
 
@@ -997,9 +1054,9 @@ static void *mock_tcp_thread(void *arg)
                 blen -= plen;
             }
         }
-        close(cli);
+        test_close_sock(cli);
     }
-    return NULL;
+    return TEST_THREAD_OK;
 }
 
 static bool mock_board_start(mock_board_t *b)
@@ -1008,7 +1065,7 @@ static bool mock_board_start(mock_board_t *b)
 
     /* Ephemeral UDP socket */
     b->udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (b->udp_fd < 0) return false;
+    if (b->udp_fd == TEST_INV_SOCK) return false;
     struct sockaddr_in sin;
     memset(&sin, 0, sizeof(sin));
     sin.sin_family      = AF_INET;
@@ -1021,9 +1078,9 @@ static bool mock_board_start(mock_board_t *b)
 
     /* Ephemeral TCP socket */
     b->tcp_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (b->tcp_fd < 0) return false;
+    if (b->tcp_fd == TEST_INV_SOCK) return false;
     int one = 1;
-    setsockopt(b->tcp_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    setsockopt(b->tcp_fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
     sin.sin_port = 0;
     if (bind(b->tcp_fd, (struct sockaddr *)&sin, sizeof(sin)) != 0) return false;
     if (listen(b->tcp_fd, 4) != 0) return false;
@@ -1031,19 +1088,19 @@ static bool mock_board_start(mock_board_t *b)
     getsockname(b->tcp_fd, (struct sockaddr *)&sin, &slen);
     b->tcp_port = ntohs(sin.sin_port);
 
-    pthread_create(&b->udp_thr, NULL, mock_udp_thread, b);
-    pthread_create(&b->tcp_thr, NULL, mock_tcp_thread, b);
+    if (!test_thread_start(&b->udp_thr, mock_udp_thread, b)) return false;
+    if (!test_thread_start(&b->tcp_thr, mock_tcp_thread, b)) return false;
     return true;
 }
 
 static void mock_board_stop(mock_board_t *b)
 {
     b->stop = 1;
-    pthread_join(b->udp_thr, NULL);
-    pthread_join(b->tcp_thr, NULL);
-    if (b->udp_fd >= 0) close(b->udp_fd);
-    if (b->tcp_fd >= 0) close(b->tcp_fd);
-    pthread_mutex_destroy(&b->mtx);
+    test_thread_join(b->udp_thr);
+    test_thread_join(b->tcp_thr);
+    if (b->udp_fd != TEST_INV_SOCK) test_close_sock(b->udp_fd);
+    if (b->tcp_fd != TEST_INV_SOCK) test_close_sock(b->tcp_fd);
+    test_mutex_destroy(&b->mtx);
 }
 
 /* ============================================================================
@@ -1051,10 +1108,10 @@ static void mock_board_stop(mock_board_t *b)
  * ============================================================================ */
 
 typedef struct {
-    volatile int stop;
-    int          listen_fd;
-    uint16_t     port;
-    pthread_t    thr;
+    volatile int  stop;
+    test_sock_t   listen_fd;
+    uint16_t      port;
+    test_thread_t thr;
     uint8_t      flash[4096];
     uint8_t      sram[1024];
     uint32_t     pc;
@@ -1072,22 +1129,21 @@ static uint32_t get_le32_m(const uint8_t *p)
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static bool recv_exact_m(int fd, uint8_t *buf, size_t len, volatile int *stop)
+static bool recv_exact_m(test_sock_t fd, uint8_t *buf, size_t len, volatile int *stop)
 {
     size_t got = 0;
     while (got < len && !(*stop)) {
-        struct pollfd pfd = { fd, POLLIN, 0 };
-        int pr = poll(&pfd, 1, 20);
+        int pr = test_poll_read(fd, 20);
         if (pr == 0) continue;
         if (pr < 0) return false;
-        ssize_t n = recv(fd, buf + got, len - got, 0);
+        int n = (int)recv(fd, (char *)(buf + got), (int)(len - got), 0);
         if (n <= 0) return false;
         got += (size_t)n;
     }
     return got == len;
 }
 
-static void jl_send_resp(int fd, uint16_t cmd, uint16_t seq, const uint8_t *pay, uint32_t len)
+static void jl_send_resp(test_sock_t fd, uint16_t cmd, uint16_t seq, const uint8_t *pay, uint32_t len)
 {
     uint8_t hdr[16];
     hdr[0] = 'J'; hdr[1] = 'L'; hdr[2] = 1U; hdr[3] = 0x01U; /* RESPONSE */
@@ -1112,16 +1168,15 @@ static void pack_mock_regs(mock_jlayer_srv_t *s, uint8_t out[96])
     put_le32_m(out + 92, s->halted ? 1U : 0U);
 }
 
-static void *mock_jlayer_thread(void *arg)
+static test_thread_ret_t TEST_THREAD_CC mock_jlayer_thread(void *arg)
 {
     mock_jlayer_srv_t *s = (mock_jlayer_srv_t *)arg;
     while (!s->stop) {
-        struct pollfd pfd = { s->listen_fd, POLLIN, 0 };
-        if (poll(&pfd, 1, 20) <= 0) continue;
-        int cli = accept(s->listen_fd, NULL, NULL);
-        if (cli < 0) continue;
+        if (test_poll_read(s->listen_fd, 20) <= 0) continue;
+        test_sock_t cli = accept(s->listen_fd, NULL, NULL);
+        if (cli == TEST_INV_SOCK) continue;
         int nodelay = 1;
-        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, (const char *)&nodelay, sizeof(nodelay));
 
         while (!s->stop) {
             uint8_t hdr[16];
@@ -1204,9 +1259,9 @@ static void *mock_jlayer_thread(void *arg)
             }
             free(pay);
         }
-        close(cli);
+        test_close_sock(cli);
     }
-    return NULL;
+    return TEST_THREAD_OK;
 }
 
 static bool mock_jlayer_start(mock_jlayer_srv_t *s)
@@ -1215,9 +1270,9 @@ static bool mock_jlayer_start(mock_jlayer_srv_t *s)
     memset(s->flash, 0xFF, sizeof(s->flash));
     s->pc = 0x08000100UL;
     s->listen_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (s->listen_fd < 0) return false;
+    if (s->listen_fd == TEST_INV_SOCK) return false;
     int one = 1;
-    setsockopt(s->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    setsockopt(s->listen_fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
     struct sockaddr_in sin;
     memset(&sin, 0, sizeof(sin));
     sin.sin_family      = AF_INET;
@@ -1228,15 +1283,14 @@ static bool mock_jlayer_start(mock_jlayer_srv_t *s)
     socklen_t slen = sizeof(sin);
     getsockname(s->listen_fd, (struct sockaddr *)&sin, &slen);
     s->port = ntohs(sin.sin_port);
-    pthread_create(&s->thr, NULL, mock_jlayer_thread, s);
-    return true;
+    return test_thread_start(&s->thr, mock_jlayer_thread, s);
 }
 
 static void mock_jlayer_stop(mock_jlayer_srv_t *s)
 {
     s->stop = 1;
-    pthread_join(s->thr, NULL);
-    if (s->listen_fd >= 0) close(s->listen_fd);
+    test_thread_join(s->thr);
+    if (s->listen_fd != TEST_INV_SOCK) test_close_sock(s->listen_fd);
 }
 
 /* ============================================================================
@@ -1511,10 +1565,10 @@ static void test_swd_and_jtag_over_wiegand_gpio(omni_device_t *dev, mock_board_t
     printf("[3/4] Bit-banged ARM SWD & IEEE 1149.1 JTAG over Z-Protocol Wiegand GPIO...\n");
 
     /* Part A: Live ARM CoreSight SWD Target */
-    pthread_mutex_lock(&board->mtx);
+    test_mutex_lock(&board->mtx);
     mock_swd_reset(&board->swd);
     board->gpio_attach = MOCK_GPIO_SWD;
-    pthread_mutex_unlock(&board->mtx);
+    test_mutex_unlock(&board->mtx);
 
     omni_swd_t swd;
     EXPECT_EQ_INT(omni_swd_init(&swd, dev, NULL), OMNI_OK);
@@ -1543,10 +1597,10 @@ static void test_swd_and_jtag_over_wiegand_gpio(omni_device_t *dev, mock_board_t
     EXPECT_EQ_INT(omni_swd_deinit(&swd), OMNI_OK);
 
     /* Part B: Live 2-TAP IEEE 1149.1 JTAG Chain */
-    pthread_mutex_lock(&board->mtx);
+    test_mutex_lock(&board->mtx);
     mock_jtag_reset(&board->jtag);
     board->gpio_attach = MOCK_GPIO_JTAG;
-    pthread_mutex_unlock(&board->mtx);
+    test_mutex_unlock(&board->mtx);
 
     omni_jtag_t jtag;
     EXPECT_EQ_INT(omni_jtag_init(&jtag, dev, NULL), OMNI_OK);
@@ -1653,6 +1707,21 @@ static void write_srec_s3(FILE *f, uint32_t addr, const uint8_t *data, uint8_t l
     fprintf(f, "%02X\n", (unsigned)(~sum & 0xFFU));
 }
 
+static void test_make_temp_path(char *out, size_t cap, const char *filename)
+{
+#ifdef _WIN32
+    char tmp_dir[256];
+    DWORD n = GetTempPathA((DWORD)sizeof(tmp_dir), tmp_dir);
+    if (n > 0 && n < sizeof(tmp_dir)) {
+        snprintf(out, cap, "%s%s", tmp_dir, filename);
+        return;
+    }
+    snprintf(out, cap, "%s", filename);
+#else
+    snprintf(out, cap, "/tmp/%s", filename);
+#endif
+}
+
 static void test_fw_image_loader_and_vault_wire(void)
 {
     printf("[5/5] Multi-format firmware loader (IHEX / SREC / ELF32 / BIN) & Vault wire...\n");
@@ -1672,7 +1741,8 @@ static void test_fw_image_loader_and_vault_wire(void)
     char err[128] = {0};
 
     /* 1. Multi-segment Intel HEX (.hex) */
-    const char *hex_path = "/tmp/omni_test_multi.hex";
+    char hex_path[320];
+    test_make_temp_path(hex_path, sizeof(hex_path), "omni_test_multi.hex");
     FILE *f = fopen(hex_path, "wb");
     EXPECT_TRUE(f != NULL);
     if (f) {
@@ -1708,7 +1778,8 @@ static void test_fw_image_loader_and_vault_wire(void)
     }
 
     /* 2. Multi-segment Motorola S-Record (.srec) */
-    const char *srec_path = "/tmp/omni_test_multi.srec";
+    char srec_path[320];
+    test_make_temp_path(srec_path, sizeof(srec_path), "omni_test_multi.srec");
     f = fopen(srec_path, "wb");
     EXPECT_TRUE(f != NULL);
     if (f) {
@@ -1733,7 +1804,8 @@ static void test_fw_image_loader_and_vault_wire(void)
     }
 
     /* 3. Multi-segment ELF32 (.elf) */
-    const char *elf_path = "/tmp/omni_test_multi.elf";
+    char elf_path[320];
+    test_make_temp_path(elf_path, sizeof(elf_path), "omni_test_multi.elf");
     f = fopen(elf_path, "wb");
     EXPECT_TRUE(f != NULL);
     if (f) {
@@ -1774,7 +1846,8 @@ static void test_fw_image_loader_and_vault_wire(void)
     }
 
     /* 4. Raw BIN (.bin) */
-    const char *bin_path = "/tmp/omni_test_raw.bin";
+    char bin_path[320];
+    test_make_temp_path(bin_path, sizeof(bin_path), "omni_test_raw.bin");
     f = fopen(bin_path, "wb");
     EXPECT_TRUE(f != NULL);
     if (f) {
@@ -1794,6 +1867,13 @@ static void test_fw_image_loader_and_vault_wire(void)
 
 int main(void)
 {
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        fprintf(stderr, "WSAStartup failed\n");
+        return 1;
+    }
+#endif
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== OmniPy Transparent Library Automated Test Suite ===\n");
 

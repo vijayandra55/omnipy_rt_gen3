@@ -7,4 +7,8 @@ INCL_DIR += lib
 
 INCLUDE_DIR = $(INCL_DIR:%=-I%)
 
-CONFIG_LIB := -pthread -lm
+ifeq ($(IS_WINDOWS),1)
+  CONFIG_LIB := -lws2_32 -lm
+else
+  CONFIG_LIB := -pthread -lm
+endif
