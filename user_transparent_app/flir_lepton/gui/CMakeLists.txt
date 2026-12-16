@@ -10,17 +10,12 @@ set(CMAKE_AUTOMOC ON)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
 
-get_filename_component(OMNI_LIB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../user_transparent_lib" ABSOLUTE)
-get_filename_component(COMMON_DIR    "${CMAKE_CURRENT_SOURCE_DIR}/../../common" ABSOLUTE)
-
-if(NOT TARGET omni_transparent)
-    add_subdirectory("${OMNI_LIB_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/omni_transparent_build")
-endif()
+# Self-contained FLIR / Z-Protocol / I2C1 / SPI3 C11 library (zero external repo deps)
+add_subdirectory(lib)
 
 add_executable(flir_thermal_gui
     flir_spi_i2c_driver.h
     flir_spi_i2c_driver.c
-    "${COMMON_DIR}/thermal_utils.c"
     thermal_worker.hpp
     thermal_worker.cpp
     thermal_canvas.hpp
@@ -32,12 +27,11 @@ add_executable(flir_thermal_gui
 
 target_include_directories(flir_thermal_gui PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${COMMON_DIR}"
 )
 
 target_link_libraries(flir_thermal_gui PRIVATE
     Qt${QT_VERSION_MAJOR}::Widgets
-    omni_transparent
+    omni_flir_lib
 )
 
 if(WIN32)

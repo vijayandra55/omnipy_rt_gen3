@@ -10,11 +10,8 @@ set(CMAKE_AUTOMOC ON)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
 
-get_filename_component(OMNI_LIB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../user_transparent_lib" ABSOLUTE)
-
-if(NOT TARGET omni_transparent)
-    add_subdirectory("${OMNI_LIB_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/omni_transparent_build")
-endif()
+# Self-contained JTAG / SWD / Z-Protocol C11 library (zero external repo deps)
+add_subdirectory(lib)
 
 add_executable(omni_jtag_programmer_gui
     worker.hpp
@@ -30,7 +27,7 @@ target_include_directories(omni_jtag_programmer_gui PRIVATE
 
 target_link_libraries(omni_jtag_programmer_gui PRIVATE
     Qt${QT_VERSION_MAJOR}::Widgets
-    omni_transparent
+    omni_jtag_prog_lib
 )
 
 if(WIN32)

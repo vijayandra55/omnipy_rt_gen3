@@ -1,9 +1,8 @@
 # ============================================================================
 # OmniPy RT Gen3 — Open-Source FLIR Lepton Live Thermal Camera GUI (Qt6 / Qt5)
-# Uses user_transparent_lib STM32 I2C1 (CCI) + STM32 SPI3 (VoSPI) libraries.
+# Self-Contained Open-Source Makefile (zero external repository dependencies)
 # ============================================================================
 
-LIB_ROOT := ../../../user_transparent_lib
 QMAKE    ?= $(shell command -v qmake6 2>/dev/null || command -v qmake 2>/dev/null)
 BUILD_MK := build/Makefile.qt
 
@@ -26,31 +25,33 @@ ifeq ($(IS_WINDOWS),1)
 else
   EXE_EXT :=
 endif
-TARGET   := bin/flir_thermal_gui$(EXE_EXT)
+TARGET := bin/flir_thermal_gui$(EXE_EXT)
 
-.PHONY: all lib clean run
+LIB_SOURCES := \
+    lib/omni_transparent.h \
+    lib/transport/zproto_defs.h lib/transport/ztransport.h lib/transport/ztransport.c \
+    lib/gpio/wiegand_gpio.h lib/gpio/wiegand_gpio.c \
+    lib/i2c/i2c_common.h lib/i2c/i2c_common.c lib/i2c/i2c1/i2c1.h lib/i2c/i2c1/i2c1.c \
+    lib/spi/spi_common.h lib/spi/spi_common.c lib/spi/spi3/spi3.h lib/spi/spi3/spi3.c \
+    lib/thermal_utils.h lib/thermal_utils.c
 
-all: lib $(TARGET)
+.PHONY: all clean run
 
-lib:
-	$(MAKE) -C $(LIB_ROOT) static
+all: $(TARGET)
 
 $(BUILD_MK): flir_thermal_gui.pro
 	@if [ -z "$(QMAKE)" ]; then \
-		echo "ERROR: Neither qmake6 nor qmake found. Install qt6-base-dev (or qtbase5-dev) via tools/install_tools.sh or tools/install_tools.bat."; \
+		echo "ERROR: Neither qmake6 nor qmake found. Install qt6-base-dev or qtbase5-dev."; \
 		exit 1; \
 	fi
 	@mkdir -p build bin
 	cd build && $(QMAKE) ../flir_thermal_gui.pro -o Makefile.qt
 
-$(TARGET): $(BUILD_MK) \
+$(TARGET): $(BUILD_MK) $(LIB_SOURCES) \
     flir_spi_i2c_driver.h flir_spi_i2c_driver.c \
     thermal_worker.hpp thermal_worker.cpp \
     thermal_canvas.hpp thermal_canvas.cpp \
-    mainwindow.hpp mainwindow.cpp \
-    main.cpp \
-    ../../common/thermal_utils.h ../../common/thermal_utils.c \
-    $(LIB_ROOT)/lib/libomni_transparent.a
+    mainwindow.hpp mainwindow.cpp main.cpp
 	$(MAKE) -C build -f Makefile.qt
 
 run: all

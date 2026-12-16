@@ -10,11 +10,8 @@ set(CMAKE_AUTOMOC ON)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
 
-get_filename_component(OMNI_LIB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../user_transparent_lib" ABSOLUTE)
-
-if(NOT TARGET omni_transparent)
-    add_subdirectory("${OMNI_LIB_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/omni_transparent_build")
-endif()
+# Self-contained Serial / RS485 / Z-Protocol C11 library (zero external repo deps)
+add_subdirectory(lib)
 
 add_executable(omni_serial_terminal
     serial_port_driver.h
@@ -36,7 +33,7 @@ target_include_directories(omni_serial_terminal PRIVATE
 
 target_link_libraries(omni_serial_terminal PRIVATE
     Qt${QT_VERSION_MAJOR}::Widgets
-    omni_transparent
+    omni_serial_lib
 )
 
 if(WIN32)

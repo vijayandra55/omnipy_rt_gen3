@@ -1,8 +1,8 @@
 # ============================================================================
 # OmniPy JTAG / SWD Mass Programmer Qt GUI Makefile (Qt6 / Qt5 compatible)
+# Self-Contained Open-Source Makefile (zero external repository dependencies)
 # ============================================================================
 
-LIB_ROOT := ../../../user_transparent_lib
 QMAKE    ?= $(shell command -v qmake6 2>/dev/null || command -v qmake 2>/dev/null)
 BUILD_MK := build/Makefile.qt
 
@@ -25,14 +25,17 @@ ifeq ($(IS_WINDOWS),1)
 else
   EXE_EXT :=
 endif
-TARGET   := bin/omni_jtag_programmer_gui$(EXE_EXT)
+TARGET := bin/omni_jtag_programmer_gui$(EXE_EXT)
 
-.PHONY: all lib clean run
+LIB_SOURCES := \
+    lib/omni_transparent.h \
+    lib/transport/zproto_defs.h lib/transport/ztransport.h lib/transport/ztransport.c \
+    lib/jtag/jlayer.h lib/jtag/jlayer.c \
+    lib/jtag/jtag_prog.h lib/jtag/jtag_prog.c
 
-all: lib $(TARGET)
+.PHONY: all clean run
 
-lib:
-	$(MAKE) -C $(LIB_ROOT) static
+all: $(TARGET)
 
 $(BUILD_MK): omni_jtag_programmer.pro
 	@if [ -z "$(QMAKE)" ]; then \
@@ -42,7 +45,7 @@ $(BUILD_MK): omni_jtag_programmer.pro
 	@mkdir -p build bin
 	cd build && $(QMAKE) ../omni_jtag_programmer.pro -o Makefile.qt
 
-$(TARGET): $(BUILD_MK) main.cpp mainwindow.hpp mainwindow.cpp worker.hpp worker.cpp $(LIB_ROOT)/lib/libomni_transparent.a
+$(TARGET): $(BUILD_MK) $(LIB_SOURCES) main.cpp mainwindow.hpp mainwindow.cpp worker.hpp worker.cpp
 	$(MAKE) -C build -f Makefile.qt
 
 run: all

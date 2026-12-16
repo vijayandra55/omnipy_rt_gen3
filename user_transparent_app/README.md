@@ -16,8 +16,12 @@ Every application folder is self-contained and follows the exact same 4-file bui
 
 | Folder | Output Binary | Description |
 |---|---|---|
-| [`flir_lepton/gui/`](flir_lepton/gui/README.md) | `bin/flir_thermal_gui` | **Open-Source Live Qt6/Qt5 FLIR Thermal Camera GUI** (`I2C1` CCI + `SPI3` Mode 3 VoSPI live screen display, hover °C/°F, FFC, PNG/BMP/CSV snapshot) |
-| [`serial_terminal_gui/`](serial_terminal_gui/README.md) | `bin/omni_serial_terminal` | **Open-Source Qt6/Qt5 STM32F4 HyperTerminal** (`USART1` TTL UART `K3` + `USART2` RS485 `J2`, menu/startup baud & parity setup, live keystrokes, HEX/ASCII, CRC, JSON macros & custom app hooks) |
+| [`board_demo_gui/`](board_demo_gui/README.md) | `bin/board_demo_gui` | **Self-Contained Open-Source Qt6/Qt5 Board Dance & I/O Showcase GUI** (interactive 6-LED array `L2..L7`, animated Relay `K1`, Buzzer `PA6`, 6 choreographed dances, live C11 SDK code preview, Light/Dark themes) |
+| [`signal_generator_gui/`](signal_generator_gui/README.md) | `bin/signal_generator_gui` | **Self-Contained Open-Source Qt6/Qt5 Dual-Channel Signal Generator & Live ADC Oscilloscope GUI** (50 kHz TIM6 DDS DAC0/DAC1, 256-pt custom LUT editor, 200 kHz ADC scope, FFT spectrum, X-Y Lissajous & loopback self-test, Light/Dark themes) |
+| [`jtag_programmer/stm32/`](jtag_programmer/stm32/README.md) | `cli/bin/stm32_programmer_cli`, `gui/bin/stm32_programmer_gui` | **Self-Contained Open-Source STM32 JTAG/SWD Programmer (CLI & Qt6/Qt5 GUI)** (USB-CDC / Wi-Fi / JLayer, live progress & log, `.hex/.bin/.elf/.srec`, Light/Dark themes) |
+| [`flir_lepton/gui/`](flir_lepton/gui/README.md) | `bin/flir_thermal_gui` | **Self-Contained Open-Source Live Qt6/Qt5 FLIR Thermal Camera GUI** (`I2C1` CCI + `SPI3` Mode 3 VoSPI live screen display, hover °C/°F, FFC, PNG/BMP/CSV snapshot, Light/Dark themes) |
+| [`serial_terminal_gui/`](serial_terminal_gui/README.md) | `bin/omni_serial_terminal` | **Self-Contained Open-Source Qt6/Qt5 STM32F4 HyperTerminal** (`USART1` TTL UART `K3` + `USART2` RS485 `J2`, menu/startup baud & parity setup, live keystrokes, HEX/ASCII, CRC, JSON macros, Light/Dark themes) |
+| [`jtag/omni_jtag_programmer_gui/`](jtag/omni_jtag_programmer_gui/Makefile) | `bin/omni_jtag_programmer_gui` | **Self-Contained Open-Source Qt6/Qt5 JTAG/SWD Vault Mass Programmer GUI** (Light/Dark themes) |
 | [`flir_lepton/simple_sample/`](flir_lepton/simple_sample/Makefile) | `bin/flir_simple_sample` | Minimal FLIR Lepton starter (line-1 `OMNI_BOARD_IP` + optional `[IP]` / `--ip` override) |
 | [`flir_lepton/`](flir_lepton/Makefile) | `bin/flir_lepton_app` | Full FLIR Lepton 80×60 app (`I2C1` CCI + `SPI3` VoSPI CRC-16 + ANSI + PPM/BMP/CSV) |
 | [`mlx90640/simple_sample/`](mlx90640/simple_sample/Makefile) | `bin/mlx90640_simple_sample` | Minimal Melexis MLX90640 starter (line-1 `OMNI_BOARD_IP` + optional `[IP]` / `--ip` override) |
