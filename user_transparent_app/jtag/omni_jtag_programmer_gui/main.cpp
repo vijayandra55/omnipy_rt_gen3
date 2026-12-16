@@ -24,9 +24,17 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addVersionOption();
 
+#if defined(_WIN32) || defined(WIN32)
+    QCommandLineOption optConnect(QStringLiteral("connect"),
+                                  QStringLiteral("Auto-connect URI (e.g. serial://COM3 or zudp://127.0.0.1:15555)"),
+                                  QStringLiteral("uri"));
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     QCommandLineOption optConnect(QStringLiteral("connect"),
                                   QStringLiteral("Auto-connect URI (e.g. serial:///dev/ttyACM0 or zudp://127.0.0.1:15555)"),
                                   QStringLiteral("uri"));
+#else
+#error "Unsupported platform: define WIN32 or LINUX"
+#endif
     QCommandLineOption optLoad(QStringLiteral("load"),
                                QStringLiteral("Preload a .hex/.bin/.elf/.srec firmware file"),
                                QStringLiteral("file"));

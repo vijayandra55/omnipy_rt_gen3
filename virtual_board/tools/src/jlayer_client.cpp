@@ -1,20 +1,57 @@
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef _WIN32_WINNT
+    #define _WIN32_WINNT 0x0600
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  /* POSIX / Linux */
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 #include "jlayer_client.hpp"
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
 #include <sstream>
-#include <sys/socket.h>
-#include <unistd.h>
+
+#if defined(_WIN32) || defined(WIN32)
+  #include <winsock2.h>
+  #include <ws2tcpip.h>
+  #include <windows.h>
+  #ifdef _MSC_VER
+    #pragma comment(lib, "ws2_32.lib")
+  #endif
+  static void ensure_jlayer_winsock()
+  {
+      static std::once_flag flag;
+      std::call_once(flag, []() {
+          WSADATA wsa;
+          (void)WSAStartup(MAKEWORD(2, 2), &wsa);
+      });
+  }
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  #include <arpa/inet.h>
+  #include <netdb.h>
+  #include <netinet/in.h>
+  #include <netinet/tcp.h>
+  #include <poll.h>
+  #include <sys/socket.h>
+  #include <unistd.h>
+#endif
 
 JLayerClient::JLayerClient() = default;
 
@@ -63,6 +100,10 @@ bool JLayerClient::connect(const std::string &host, uint16_t port, int timeout_m
 {
     disconnect();
 
+#if defined(_WIN32) || defined(WIN32)
+    ensure_jlayer_winsock();
+#endif
+
     struct addrinfo hints;
     std::memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_UNSPEC;
@@ -72,13 +113,36 @@ bool JLayerClient::connect(const std::string &host, uint16_t port, int timeout_m
     std::string port_str = std::to_string(port);
     int gai = ::getaddrinfo(host.c_str(), port_str.c_str(), &hints, &res);
     if (gai != 0 || !res) {
+#if defined(_WIN32) || defined(WIN32)
+        setLastError(std::string("getaddrinfo failed: ") + ::gai_strerrorA(gai));
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         setLastError(std::string("getaddrinfo failed: ") + ::gai_strerror(gai));
+#endif
         return false;
     }
 
-    int fd = -1;
+    jlayer_socket_t fd = kInvalidJLayerSocket;
     std::string connect_err = "Failed to connect";
     for (struct addrinfo *rp = res; rp != nullptr; rp = rp->ai_next) {
+#if defined(_WIN32) || defined(WIN32)
+        SOCKET cand = ::socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+        if (cand == INVALID_SOCKET) {
+            connect_err = "WSA error " + std::to_string(WSAGetLastError());
+            continue;
+        }
+
+        DWORD snd_to = static_cast<DWORD>(timeout_ms > 0 ? timeout_ms : 15000);
+        ::setsockopt(cand, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&snd_to), sizeof(snd_to));
+
+        if (::connect(cand, rp->ai_addr, static_cast<int>(rp->ai_addrlen)) == 0) {
+            int one = 1;
+            ::setsockopt(cand, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&one), sizeof(one));
+            fd = static_cast<jlayer_socket_t>(cand);
+            break;
+        }
+        connect_err = "WSA error " + std::to_string(WSAGetLastError());
+        ::closesocket(cand);
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         int cand = ::socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
         if (cand < 0) {
             connect_err = std::strerror(errno);
@@ -98,10 +162,11 @@ bool JLayerClient::connect(const std::string &host, uint16_t port, int timeout_m
         }
         connect_err = std::strerror(errno);
         ::close(cand);
+#endif
     }
     ::freeaddrinfo(res);
 
-    if (fd < 0) {
+    if (fd == kInvalidJLayerSocket) {
         setLastError("Connect to " + host + ":" + port_str + " failed: " + connect_err);
         return false;
     }
@@ -118,8 +183,12 @@ void JLayerClient::disconnect()
     m_stopReader.store(true);
     m_connected.store(false);
 
-    if (m_fd >= 0) {
+    if (m_fd != kInvalidJLayerSocket) {
+#if defined(_WIN32) || defined(WIN32)
+        ::shutdown(static_cast<SOCKET>(m_fd), SD_BOTH);
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         ::shutdown(m_fd, SHUT_RDWR);
+#endif
     }
     if (m_readerThread.joinable()) {
         if (m_readerThread.get_id() != std::this_thread::get_id()) {
@@ -128,9 +197,13 @@ void JLayerClient::disconnect()
             m_readerThread.detach();
         }
     }
-    if (m_fd >= 0) {
+    if (m_fd != kInvalidJLayerSocket) {
+#if defined(_WIN32) || defined(WIN32)
+        ::closesocket(static_cast<SOCKET>(m_fd));
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         ::close(m_fd);
-        m_fd = -1;
+#endif
+        m_fd = kInvalidJLayerSocket;
     }
 }
 
@@ -138,6 +211,26 @@ bool JLayerClient::recvExact(uint8_t *buf, size_t len)
 {
     size_t got = 0;
     while (got < len && !m_stopReader.load()) {
+#if defined(_WIN32) || defined(WIN32)
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(static_cast<SOCKET>(m_fd), &rfds);
+        struct timeval tv = { 0, 200000 };
+        int pr = ::select(0, &rfds, nullptr, nullptr, &tv);
+        if (pr == 0) {
+            continue;
+        }
+        if (pr < 0) {
+            return false;
+        }
+        int r = ::recv(static_cast<SOCKET>(m_fd),
+                       reinterpret_cast<char *>(buf + got),
+                       static_cast<int>(len - got), 0);
+        if (r <= 0) {
+            return false;
+        }
+        got += static_cast<size_t>(r);
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         struct pollfd pfd;
         pfd.fd = m_fd;
         pfd.events = POLLIN;
@@ -157,6 +250,7 @@ bool JLayerClient::recvExact(uint8_t *buf, size_t len)
             return false;
         }
         got += static_cast<size_t>(r);
+#endif
     }
     return got == len;
 }
@@ -165,6 +259,19 @@ bool JLayerClient::sendAll(const uint8_t *buf, size_t len)
 {
     size_t sent = 0;
     while (sent < len) {
+#if defined(_WIN32) || defined(WIN32)
+        int w = ::send(static_cast<SOCKET>(m_fd),
+                       reinterpret_cast<const char *>(buf + sent),
+                       static_cast<int>(len - sent), 0);
+        if (w <= 0) {
+            int err = WSAGetLastError();
+            if (w < 0 && (err == WSAEINTR || err == WSAEWOULDBLOCK)) {
+                continue;
+            }
+            return false;
+        }
+        sent += static_cast<size_t>(w);
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         ssize_t w = ::send(m_fd, buf + sent, len - sent, MSG_NOSIGNAL);
         if (w <= 0) {
             if (w < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
@@ -173,6 +280,7 @@ bool JLayerClient::sendAll(const uint8_t *buf, size_t len)
             return false;
         }
         sent += static_cast<size_t>(w);
+#endif
     }
     return true;
 }
@@ -299,7 +407,7 @@ bool JLayerClient::request(uint16_t cmd,
     out_response.clear();
     out_error.clear();
 
-    if (!m_connected.load() || m_fd < 0) {
+    if (!m_connected.load() || m_fd == kInvalidJLayerSocket) {
         out_error = "Not connected";
         setLastError(out_error);
         return false;

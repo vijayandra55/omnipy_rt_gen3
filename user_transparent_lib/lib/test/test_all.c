@@ -1,10 +1,22 @@
-#if !defined(_WIN32)
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef _WIN32_WINNT
+    #define _WIN32_WINNT 0x0600
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
   #ifndef _POSIX_C_SOURCE
     #define _POSIX_C_SOURCE 200809L
   #endif
   #ifndef _DEFAULT_SOURCE
     #define _DEFAULT_SOURCE
   #endif
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
 #endif
 
 #include "omni_transparent.h"
@@ -17,8 +29,7 @@
 #include <math.h>
 #include <errno.h>
 
-#ifdef _WIN32
-  #define WIN32_LEAN_AND_MEAN
+#if defined(_WIN32) || defined(WIN32)
   #include <winsock2.h>
   #include <ws2tcpip.h>
   #include <windows.h>
@@ -51,7 +62,7 @@
       tv.tv_usec = (timeout_ms % 1000) * 1000;
       return select(0, &rfds, NULL, NULL, &tv);
   }
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
   #include <unistd.h>
   #include <poll.h>
   #include <pthread.h>
@@ -81,6 +92,8 @@
       struct pollfd pfd = { s, POLLIN, 0 };
       return poll(&pfd, 1, timeout_ms);
   }
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
 #endif
 
 /* ============================================================================
@@ -1791,7 +1804,7 @@ static void write_srec_s3(FILE *f, uint32_t addr, const uint8_t *data, uint8_t l
 
 static void test_make_temp_path(char *out, size_t cap, const char *filename)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     char tmp_dir[256];
     DWORD n = GetTempPathA((DWORD)sizeof(tmp_dir), tmp_dir);
     if (n > 0 && n < sizeof(tmp_dir)) {
@@ -1799,7 +1812,7 @@ static void test_make_temp_path(char *out, size_t cap, const char *filename)
         return;
     }
     snprintf(out, cap, "%s", filename);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     snprintf(out, cap, "/tmp/%s", filename);
 #endif
 }
@@ -1949,7 +1962,7 @@ static void test_fw_image_loader_and_vault_wire(void)
 
 int main(void)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
         fprintf(stderr, "WSAStartup failed\n");
@@ -1992,5 +2005,8 @@ int main(void)
     test_fw_image_loader_and_vault_wire();
 
     printf("=== Summary: %d assertions executed, %d failed ===\n", g_tests_run, g_tests_failed);
+#if defined(_WIN32) || defined(WIN32)
+    WSACleanup();
+#endif
     return (g_tests_failed == 0) ? 0 : 1;
 }

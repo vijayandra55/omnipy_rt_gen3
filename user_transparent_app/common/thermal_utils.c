@@ -1,7 +1,14 @@
-#ifdef _MSC_VER
+#if defined(_WIN32) || defined(WIN32)
   #ifndef _CRT_SECURE_NO_WARNINGS
     #define _CRT_SECURE_NO_WARNINGS
   #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  /* POSIX / Linux */
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
 #endif
 
 #include "thermal_utils.h"
@@ -10,9 +17,11 @@
 #include <string.h>
 #include <math.h>
 
-#ifdef _WIN32
-  #define WIN32_LEAN_AND_MEAN
+#if defined(_WIN32) || defined(WIN32)
   #include <windows.h>
+  #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+  #endif
 #endif
 
 thermal_palette_t thermal_parse_palette(const char *name)
@@ -232,7 +241,7 @@ bool thermal_save_bmp(const char *path, const float *temps_c, uint16_t w, uint16
 void thermal_print_ansi(const float *temps_c, uint16_t w, uint16_t h,
                         thermal_palette_t palette, uint16_t step_x, uint16_t step_y)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     static bool s_vt_enabled = false;
     if (!s_vt_enabled) {
         HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);

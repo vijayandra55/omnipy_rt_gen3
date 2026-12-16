@@ -10,9 +10,31 @@
 CXX      ?= g++
 PREFIX   ?= /usr/local
 
+# Cross-platform target OS detection (native Windows/Linux, MinGW cross-compile, or TARGET_OS=win32|linux)
+ifeq ($(TARGET_OS),win32)
+  IS_WINDOWS := 1
+else ifeq ($(TARGET_OS),linux)
+  IS_WINDOWS := 0
+else
+  TARGET_MACHINE := $(shell $(CXX) -dumpmachine 2>/dev/null)
+  ifeq ($(strip $(TARGET_MACHINE)),)
+    ifeq ($(OS),Windows_NT)
+      IS_WINDOWS := 1
+    endif
+  else ifneq (,$(findstring mingw,$(TARGET_MACHINE))$(findstring msys,$(TARGET_MACHINE))$(findstring cygwin,$(TARGET_MACHINE))$(findstring windows,$(TARGET_MACHINE)))
+    IS_WINDOWS := 1
+  endif
+endif
+
+ifeq ($(IS_WINDOWS),1)
+  EXE_EXT := .exe
+else
+  EXE_EXT :=
+endif
+
 OUTDIR   := bin
 OUTPUT   := cli_jtag
-TARGET   := $(OUTDIR)/$(OUTPUT)
+TARGET   := $(OUTDIR)/$(OUTPUT)$(EXE_EXT)
 
 include config.opt
 include config.inc

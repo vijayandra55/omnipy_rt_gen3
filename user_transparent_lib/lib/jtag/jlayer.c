@@ -1,7 +1,19 @@
-#if !defined(_WIN32)
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef _WIN32_WINNT
+    #define _WIN32_WINNT 0x0600
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
   #ifndef _POSIX_C_SOURCE
     #define _POSIX_C_SOURCE 200809L
   #endif
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
 #endif
 
 #include "jlayer.h"
@@ -9,13 +21,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-  #define WIN32_LEAN_AND_MEAN
+#if defined(_WIN32) || defined(WIN32)
   #include <winsock2.h>
   #include <ws2tcpip.h>
+  #ifdef _MSC_VER
+    #pragma comment(lib, "ws2_32.lib")
+  #endif
   typedef SOCKET jl_sock_t;
   #define JL_INV_SOCK INVALID_SOCKET
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
   #include <unistd.h>
   #include <errno.h>
   #include <poll.h>
@@ -27,6 +41,8 @@
   #include <netdb.h>
   typedef int jl_sock_t;
   #define JL_INV_SOCK (-1)
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
 #endif
 
 #define JL_FLAG_RESPONSE 0x01U
@@ -86,9 +102,9 @@ static bool send_all(jl_sock_t s, const uint8_t *buf, size_t len)
 {
     size_t sent = 0;
     while (sent < len) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
         int n = send(s, (const char *)(buf + sent), (int)(len - sent), 0);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         ssize_t n = send(s, buf + sent, len - sent, MSG_NOSIGNAL);
 #endif
         if (n <= 0) return false;
@@ -101,12 +117,12 @@ static bool recv_exact(jl_sock_t s, uint8_t *buf, size_t len, uint32_t timeout_m
 {
     size_t got = 0;
     while (got < len) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
         fd_set rfds; FD_ZERO(&rfds); FD_SET(s, &rfds);
         struct timeval tv = { (long)(timeout_ms / 1000U), (long)((timeout_ms % 1000U) * 1000U) };
         if (select(0, &rfds, NULL, NULL, &tv) <= 0) return false;
         int n = recv(s, (char *)(buf + got), (int)(len - got), 0);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         struct pollfd pfd = { s, POLLIN, 0 };
         int pr = poll(&pfd, 1, (int)timeout_ms);
         if (pr <= 0) return false;
@@ -204,7 +220,7 @@ omni_jlayer_t *omni_jlayer_connect(const char *host, uint16_t port, uint32_t tim
     if (!host || !host[0]) return NULL;
     if (port == 0) port = OMNI_JLAYER_DEFAULT_PORT;
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     static bool wsa = false;
     if (!wsa) { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); wsa = true; }
 #endif
@@ -219,15 +235,19 @@ omni_jlayer_t *omni_jlayer_connect(const char *host, uint16_t port, uint32_t tim
 
     jl_sock_t s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (s == JL_INV_SOCK) { freeaddrinfo(res); return NULL; }
+#if defined(_WIN32) || defined(WIN32)
     if (connect(s, res->ai_addr, (int)res->ai_addrlen) != 0) {
-#ifdef _WIN32
         closesocket(s);
-#else
-        close(s);
-#endif
         freeaddrinfo(res);
         return NULL;
     }
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+    if (connect(s, res->ai_addr, res->ai_addrlen) != 0) {
+        close(s);
+        freeaddrinfo(res);
+        return NULL;
+    }
+#endif
     freeaddrinfo(res);
 
     int one = 1;
@@ -235,9 +255,9 @@ omni_jlayer_t *omni_jlayer_connect(const char *host, uint16_t port, uint32_t tim
 
     omni_jlayer_t *jl = (omni_jlayer_t *)calloc(1, sizeof(omni_jlayer_t));
     if (!jl) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
         closesocket(s);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         close(s);
 #endif
         return NULL;
@@ -251,9 +271,9 @@ void omni_jlayer_disconnect(omni_jlayer_t *jl)
 {
     if (!jl) return;
     if (jl->sock != JL_INV_SOCK) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
         closesocket(jl->sock);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         close(jl->sock);
 #endif
         jl->sock = JL_INV_SOCK;

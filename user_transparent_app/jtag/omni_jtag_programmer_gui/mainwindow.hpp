@@ -75,11 +75,13 @@ private slots:
     void onMemReadFinished(bool ok, quint32 addr, const QByteArray &data, const QString &err);
 
     void onResetProdCounters();
+    void onToggleTheme();
     void appendLog(const QString &level, const QString &text);
 
 private:
     void setupUi();
     void applyStyles();
+    void applyTheme(bool dark);
     void updateUiEnabledState();
     void populateLoadedSegmentsTable();
     void populateVaultSegmentsTable(const omni_vault_entry_t *entry);
@@ -100,6 +102,7 @@ private:
     bool m_busy      = false;
     bool m_probing   = false;
     bool m_lastTargetAttached = false;
+    bool m_darkTheme = false;
     QVector<omni_vault_entry_t> m_vaultEntries;
     omni_vault_info_t           m_vaultInfo{};
 
@@ -118,6 +121,7 @@ private:
     QComboBox    *m_endpointCombo  = nullptr;
     QPushButton  *m_scanUsbBtn     = nullptr;
     QPushButton  *m_connectBtn     = nullptr;
+    QPushButton  *m_themeBtn       = nullptr;
     QLabel       *m_boardInfoLabel = nullptr;
     QLabel       *m_jedecLabel     = nullptr;
     QProgressBar *m_vaultCapBar    = nullptr;

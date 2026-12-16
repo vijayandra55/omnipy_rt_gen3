@@ -6,6 +6,16 @@
 #include <cstdint>
 #include <functional>
 
+#if defined(_WIN32) || defined(WIN32)
+  using jtag_socket_t = std::uintptr_t;
+  static constexpr jtag_socket_t kInvalidJtagSocket = static_cast<jtag_socket_t>(~static_cast<std::uintptr_t>(0));
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  using jtag_socket_t = int;
+  static constexpr jtag_socket_t kInvalidJtagSocket = -1;
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 struct JtagTap {
     int index;
     std::string name;
@@ -37,7 +47,7 @@ public:
     bool connect(const std::string &host, int port);
     bool connect_unix(const std::string &socket_path);
     void disconnect();
-    bool is_connected() const { return m_fd >= 0; }
+    bool is_connected() const { return m_fd != kInvalidJtagSocket; }
 
     std::string get_host() const { return m_host; }
     int get_port() const { return m_port; }
@@ -90,12 +100,12 @@ public:
     bool cpu_write_reg(int reg_num, uint32_t val);
 
 private:
-    int m_fd;
+    jtag_socket_t m_fd;
     std::string m_host;
     int m_port;
     std::string m_socket_path;
 
-    bool wait_for_ready(int fd, bool write, int timeout_ms);
+    bool wait_for_ready(jtag_socket_t fd, bool write, int timeout_ms);
     std::string read_line(int timeout_ms = 4000);
 };
 

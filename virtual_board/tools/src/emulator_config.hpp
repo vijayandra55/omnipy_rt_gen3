@@ -6,11 +6,24 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
-#include <limits.h>
 #include <string>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <vector>
+
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #include <windows.h>
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  #include <limits.h>
+  #include <sys/stat.h>
+  #include <unistd.h>
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
 
 struct EmulatorIniConfig {
     std::string loaded_path;
@@ -59,13 +72,29 @@ inline std::string toLower(std::string s)
 
 inline bool fileExists(const std::string &path)
 {
+    if (path.empty()) return false;
+#if defined(_WIN32) || defined(WIN32)
+    DWORD attrs = ::GetFileAttributesA(path.c_str());
+    return (attrs != INVALID_FILE_ATTRIBUTES) && ((attrs & FILE_ATTRIBUTE_DIRECTORY) == 0);
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     struct stat st;
-    return !path.empty() && ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+    return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+#endif
 }
 
 inline std::string executableDir()
 {
-#ifdef __linux__
+#if defined(_WIN32) || defined(WIN32)
+    char buf[MAX_PATH];
+    DWORD n = ::GetModuleFileNameA(nullptr, buf, static_cast<DWORD>(sizeof(buf)));
+    if (n > 0 && n < sizeof(buf)) {
+        std::string full(buf, n);
+        size_t slash = full.find_last_of("\\/");
+        if (slash != std::string::npos) {
+            return full.substr(0, slash);
+        }
+    }
+#elif defined(__linux__) || defined(LINUX)
     char buf[PATH_MAX];
     ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
     if (n > 0) {

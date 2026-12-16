@@ -20,10 +20,19 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addVersionOption();
 
+#if defined(_WIN32) || defined(WIN32)
+    QCommandLineOption optConnect(
+        QStringLiteral("connect"),
+        QStringLiteral("Auto-connect target URI or IP (e.g. zudp://192.168.0.213:15555 or COM3)"),
+        QStringLiteral("uri"));
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     QCommandLineOption optConnect(
         QStringLiteral("connect"),
         QStringLiteral("Auto-connect target URI or IP (e.g. zudp://192.168.0.213:15555 or /dev/ttyACM0)"),
         QStringLiteral("uri"));
+#else
+#error "Unsupported platform: define WIN32 or LINUX"
+#endif
     QCommandLineOption optSpiOnly(
         QStringLiteral("spi-only"),
         QStringLiteral("Use strict raw STM32 SPI3 VoSPI + I2C1 mode (no firmware frame fallback)"));

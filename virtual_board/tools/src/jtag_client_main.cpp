@@ -1,3 +1,24 @@
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #include <io.h>
+  #include <windows.h>
+  #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  #include <unistd.h>
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 #include "emulator_config.hpp"
 #include "jlayer_client.hpp"
 
@@ -15,7 +36,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 static std::atomic<bool> g_interrupted{false};
@@ -595,7 +615,18 @@ int main(int argc, char **argv)
         args.emplace_back(argv[idx]);
     }
 
+#if defined(_WIN32) || defined(WIN32)
+    bool use_color = (::_isatty(::_fileno(stdout)) != 0);
+    if (use_color) {
+        HANDLE hOut = ::GetStdHandle(STD_OUTPUT_HANDLE);
+        DWORD mode = 0;
+        if (hOut != INVALID_HANDLE_VALUE && ::GetConsoleMode(hOut, &mode)) {
+            ::SetConsoleMode(hOut, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+    }
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     bool use_color = (::isatty(STDOUT_FILENO) != 0);
+#endif
     std::signal(SIGINT, onSigInt);
 
     JLayerClient cli;

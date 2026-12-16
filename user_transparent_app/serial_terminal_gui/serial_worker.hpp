@@ -25,9 +25,13 @@ public:
     void connectAndStart(const QString &uri, const omni_term_port_cfg_t &cfg);
     void stopAndDisconnect();
 
-    void enqueueSend(const QByteArray &payload, bool transactMode = false, uint32_t transactTimeoutMs = 350U);
+    void enqueueSend(const QByteArray &payload,
+                     bool transactMode = false,
+                     uint32_t transactTimeoutMs = 350U,
+                     uint32_t postDelayMs = 0U);
     void requestApplyConfig(const omni_term_port_cfg_t &cfg);
     void requestFlush();
+    void requestSendBreak();
     void requestLoopbackTest();
     void setRxPaused(bool paused);
 
@@ -48,9 +52,13 @@ private:
         QByteArray data;
         bool       transactMode = false;
         uint32_t   transactTimeoutMs = 350U;
+        uint32_t   postDelayMs = 0U;
     };
 
-    static QString formatPortSummary(const omni_term_port_cfg_t &cfg);
+    void runLocalSerialLoop(const QString &uri, omni_term_port_cfg_t activeCfg);
+    void runOmniBoardLoop(const QString &uri, omni_term_port_cfg_t activeCfg);
+
+    static QString formatPortSummary(const omni_term_port_cfg_t &cfg, const QString &uri = QString());
 
     QMutex                  m_mutex;
     QString                 m_uri;
@@ -61,6 +69,7 @@ private:
     std::atomic<bool>       m_stopRequested{false};
     std::atomic<bool>       m_configDirty{false};
     std::atomic<bool>       m_flushPending{false};
+    std::atomic<bool>       m_breakPending{false};
     std::atomic<bool>       m_loopbackPending{false};
     std::atomic<bool>       m_rxPaused{false};
 };

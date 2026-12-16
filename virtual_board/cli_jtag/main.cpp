@@ -1,3 +1,34 @@
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #include <windows.h>
+  #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+  #endif
+  static inline int cli_strcasecmp(const char *a, const char *b) { return _stricmp(a, b); }
+  static inline void cli_enable_vt_console()
+  {
+      HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+      DWORD mode = 0;
+      if (hOut != INVALID_HANDLE_VALUE && GetConsoleMode(hOut, &mode)) {
+          SetConsoleMode(hOut, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+      }
+  }
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  #include <strings.h>
+  static inline int cli_strcasecmp(const char *a, const char *b) { return strcasecmp(a, b); }
+  static inline void cli_enable_vt_console() {}
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 #include "jtag_client.hpp"
 #include "cli_menu.hpp"
 #include "ini_file.h"
@@ -42,6 +73,7 @@ static void print_usage(const char *prog)
 
 int main(int argc, char *argv[])
 {
+    cli_enable_vt_console();
     std::string config_path = "";
     std::string host = "127.0.0.1";
     int port = 4545;
@@ -174,7 +206,7 @@ int main(int argc, char *argv[])
             action = ACT_RESUME;
         } else if (arg == "--reset") {
             action = ACT_RESET;
-            if (i + 1 < argc && strcasecmp(argv[i + 1], "halt") == 0) {
+            if (i + 1 < argc && cli_strcasecmp(argv[i + 1], "halt") == 0) {
                 reset_halt_arg = true;
                 i++;
             }

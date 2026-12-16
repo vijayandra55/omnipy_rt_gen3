@@ -12,12 +12,37 @@
 
 CXX      ?= g++
 AR       ?= ar
-CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -pthread
 PREFIX   ?= /usr/local
+
+# Cross-platform target OS detection (native Windows/Linux, MinGW cross-compile, or TARGET_OS=win32|linux)
+ifeq ($(TARGET_OS),win32)
+  IS_WINDOWS := 1
+else ifeq ($(TARGET_OS),linux)
+  IS_WINDOWS := 0
+else
+  TARGET_MACHINE := $(shell $(CXX) -dumpmachine 2>/dev/null)
+  ifeq ($(strip $(TARGET_MACHINE)),)
+    ifeq ($(OS),Windows_NT)
+      IS_WINDOWS := 1
+    endif
+  else ifneq (,$(findstring mingw,$(TARGET_MACHINE))$(findstring msys,$(TARGET_MACHINE))$(findstring cygwin,$(TARGET_MACHINE))$(findstring windows,$(TARGET_MACHINE)))
+    IS_WINDOWS := 1
+  endif
+endif
+
+ifeq ($(IS_WINDOWS),1)
+  EXE_EXT  := .exe
+  CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -DWIN32
+  LDFLAGS  ?= -lws2_32
+else
+  EXE_EXT  :=
+  CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -pthread -DLINUX
+  LDFLAGS  ?= -pthread
+endif
 
 SRCDIR     := src
 OUTDIR     := bin
-CLIENT_BIN := $(OUTDIR)/stm32_remote_jtag
+CLIENT_BIN := $(OUTDIR)/stm32_remote_jtag$(EXE_EXT)
 CLIENT_LIB := $(OUTDIR)/libjlayer_client.a
 
 HDRS := $(SRCDIR)/jlayer_protocol.hpp \
@@ -42,11 +67,11 @@ $(CLIENT_LIB): $(OUTDIR)/jlayer_client.o
 
 $(CLIENT_BIN): $(SRCDIR)/jtag_client_main.cpp $(OUTDIR)/jlayer_client.o $(HDRS) | $(OUTDIR)
 	@echo "Linking $@ ..."
-	$(CXX) $(CXXFLAGS) -I$(SRCDIR) -o $@ $(SRCDIR)/jtag_client_main.cpp $(OUTDIR)/jlayer_client.o
+	$(CXX) $(CXXFLAGS) -I$(SRCDIR) -o $@ $(SRCDIR)/jtag_client_main.cpp $(OUTDIR)/jlayer_client.o $(LDFLAGS)
 
 install: $(CLIENT_BIN)
 	install -d "$(DESTDIR)$(PREFIX)/bin"
-	install -m 0755 "$(CLIENT_BIN)" "$(DESTDIR)$(PREFIX)/bin/stm32_remote_jtag"
+	install -m 0755 "$(CLIENT_BIN)" "$(DESTDIR)$(PREFIX)/bin/stm32_remote_jtag$(EXE_EXT)"
 
 clean:
 	rm -rf $(OUTDIR)

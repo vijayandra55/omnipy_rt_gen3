@@ -1,0 +1,12 @@
+# ============================================================================
+# STM32 JTAG / SWD Programmer CLI — Self-Contained Source Files
+# ============================================================================
+
+SRC += lib/transport/ztransport.c
+SRC += lib/gpio/wiegand_gpio.c
+SRC += lib/jtag/swd.c
+SRC += lib/jtag/jlayer.c
+SRC += lib/jtag/jtag_prog.c
+SRC += lib/jtag/sjtag.c
+SRC += lib/stm32_prog_engine.c
+SRC += main.c

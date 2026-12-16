@@ -13,6 +13,21 @@
  * ============================================================================
  */
 
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef OMNI_PLATFORM_WIN32
+    #define OMNI_PLATFORM_WIN32 1
+  #endif
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  #ifndef OMNI_PLATFORM_LINUX
+    #define OMNI_PLATFORM_LINUX 1
+  #endif
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 #include <stdint.h>
 #include <stddef.h>
 

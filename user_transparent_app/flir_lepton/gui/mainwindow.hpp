@@ -35,6 +35,7 @@ private slots:
     void onPaletteChanged(int index);
     void onCaptureModeChanged(int index);
     void onSpiClockChanged(int index);
+    void onToggleTheme();
 
     void onConnectedChanged(bool connected, const QString &boardVersion, const QString &i2cSummary);
     void onFrameReady(const ThermalFramePacket &frame);
@@ -44,6 +45,7 @@ private slots:
 
 private:
     void buildUi();
+    void applyTheme(bool dark);
     void updateControlStates();
     void appendLog(const QString &line);
     uint32_t selectedSpiClockHz() const;
@@ -64,6 +66,7 @@ private:
     QPushButton *m_ffcBtn        = nullptr;
     QPushButton *m_scanI2cBtn    = nullptr;
     QPushButton *m_saveBtn       = nullptr;
+    QPushButton *m_themeBtn      = nullptr;
     QCheckBox   *m_smoothCheck   = nullptr;
     QCheckBox   *m_overlayCheck  = nullptr;
 
@@ -82,6 +85,7 @@ private:
     QPlainTextEdit *m_logBox = nullptr;
 
     bool               m_connected = false;
+    bool               m_darkTheme = false;
     ThermalFramePacket m_lastFrame;
 };
 

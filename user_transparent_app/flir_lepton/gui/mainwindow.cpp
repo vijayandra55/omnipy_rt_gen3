@@ -9,9 +9,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QStatusBar>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -24,6 +27,10 @@ MainWindow::MainWindow(QWidget *parent)
     resize(1080, 680);
 
     buildUi();
+
+    QSettings settings(QStringLiteral("OmniPy"), QStringLiteral("flir_thermal_gui"));
+    m_darkTheme = settings.value(QStringLiteral("darkTheme"), false).toBool();
+    applyTheme(m_darkTheme);
 
     connect(m_worker, &ThermalWorker::connectedChanged, this, &MainWindow::onConnectedChanged);
     connect(m_worker, &ThermalWorker::frameReady,       this, &MainWindow::onFrameReady);
@@ -74,6 +81,10 @@ void MainWindow::buildUi()
     m_connectBtn = new QPushButton(QStringLiteral("Connect"), topBox);
     m_connectBtn->setMinimumWidth(110);
     row1->addWidget(m_connectBtn);
+
+    m_themeBtn = new QPushButton(QStringLiteral("Dark Theme"), topBox);
+    m_themeBtn->setToolTip(QStringLiteral("Switch between Light and Dark application themes"));
+    row1->addWidget(m_themeBtn);
     topVBox->addLayout(row1);
 
     auto *row2 = new QHBoxLayout();
@@ -171,8 +182,15 @@ void MainWindow::buildUi()
     setCentralWidget(central);
     statusBar()->showMessage(QStringLiteral("Ready — enter OmniPy IP/URI and click Connect."));
 
+    QMenu *viewMenu = menuBar()->addMenu(QStringLiteral("&View"));
+    QAction *actLight = viewMenu->addAction(QStringLiteral("&Light Theme"));
+    QAction *actDark  = viewMenu->addAction(QStringLiteral("&Dark Theme"));
+    connect(actLight, &QAction::triggered, this, [this]() { applyTheme(false); });
+    connect(actDark,  &QAction::triggered, this, [this]() { applyTheme(true); });
+
     /* Signals */
     connect(m_connectBtn,   &QPushButton::clicked,  this, &MainWindow::onConnectClicked);
+    connect(m_themeBtn,     &QPushButton::clicked,  this, &MainWindow::onToggleTheme);
     connect(m_streamBtn,    &QPushButton::toggled,  this, &MainWindow::onStreamToggled);
     connect(m_singleBtn,    &QPushButton::clicked,  this, &MainWindow::onSingleFrameClicked);
     connect(m_ffcBtn,       &QPushButton::clicked,  this, &MainWindow::onFfcClicked);
@@ -187,6 +205,62 @@ void MainWindow::buildUi()
     connect(m_smoothCheck,  &QCheckBox::toggled, m_canvas, &ThermalCanvas::setSmoothScaling);
     connect(m_overlayCheck, &QCheckBox::toggled, m_canvas, &ThermalCanvas::setShowOverlays);
     connect(m_canvas, &ThermalCanvas::hoverTemperatureChanged, this, &MainWindow::onHoverTempChanged);
+}
+
+void MainWindow::onToggleTheme()
+{
+    applyTheme(!m_darkTheme);
+}
+
+void MainWindow::applyTheme(bool dark)
+{
+    m_darkTheme = dark;
+    QSettings settings(QStringLiteral("OmniPy"), QStringLiteral("flir_thermal_gui"));
+    settings.setValue(QStringLiteral("darkTheme"), dark);
+
+    if (m_themeBtn) {
+        m_themeBtn->setText(dark ? QStringLiteral("Light Theme") : QStringLiteral("Dark Theme"));
+    }
+
+    if (dark) {
+        setStyleSheet(QStringLiteral(
+            "QMainWindow, QWidget { background: #111827; color: #e5e7eb; font-size: 12px; }"
+            "QMenuBar { background: #0f172a; color: #e5e7eb; border-bottom: 1px solid #263449; }"
+            "QMenuBar::item:selected { background: #1e3a8a; }"
+            "QMenu { background: #1e293b; color: #e5e7eb; border: 1px solid #334155; }"
+            "QMenu::item:selected { background: #2563eb; color: #ffffff; }"
+            "QGroupBox { border: 1px solid #2b3a4f; border-radius: 6px; margin-top: 10px; padding-top: 6px; font-weight: bold; color: #93c5fd; background: #162033; }"
+            "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; }"
+            "QLabel { background: transparent; color: #e5e7eb; }"
+            "QCheckBox { background: transparent; color: #e5e7eb; }"
+            "QLineEdit, QComboBox, QPlainTextEdit { background: #0b1220; border: 1px solid #334155; border-radius: 4px; padding: 4px 6px; color: #f8fafc; }"
+            "QComboBox QAbstractItemView { background: #0f172a; color: #f8fafc; selection-background-color: #2563eb; }"
+            "QPushButton { background: #1f304a; border: 1px solid #3b5377; border-radius: 4px; padding: 5px 10px; color: #f8fafc; font-weight: bold; }"
+            "QPushButton:hover { background: #294061; }"
+            "QPushButton:checked { background: #1d4ed8; border-color: #60a5fa; }"
+            "QPushButton:disabled { background: #1a2234; color: #64748b; border-color: #253042; }"
+            "QStatusBar { background: #0f172a; color: #cbd5e1; border-top: 1px solid #263449; }"
+        ));
+    } else {
+        setStyleSheet(QStringLiteral(
+            "QMainWindow, QWidget { background: #f4f6f9; color: #1e293b; font-size: 12px; }"
+            "QMenuBar { background: #ffffff; color: #1e293b; border-bottom: 1px solid #cbd5e1; }"
+            "QMenuBar::item:selected { background: #dbeafe; color: #1e3a8a; }"
+            "QMenu { background: #ffffff; color: #1e293b; border: 1px solid #cbd5e1; }"
+            "QMenu::item:selected { background: #2563eb; color: #ffffff; }"
+            "QGroupBox { border: 1px solid #cbd5e1; border-radius: 6px; margin-top: 10px; padding-top: 6px; font-weight: bold; color: #1d4ed8; background: #ffffff; }"
+            "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; }"
+            "QLabel { background: transparent; color: #1e293b; }"
+            "QCheckBox { background: transparent; color: #1e293b; }"
+            "QLineEdit, QComboBox, QPlainTextEdit { background: #ffffff; border: 1px solid #94a3b8; border-radius: 4px; padding: 4px 6px; color: #0f172a; }"
+            "QComboBox QAbstractItemView { background: #ffffff; color: #0f172a; selection-background-color: #2563eb; selection-color: #ffffff; }"
+            "QPushButton { background: #e2e8f0; border: 1px solid #94a3b8; border-radius: 4px; padding: 5px 10px; color: #0f172a; font-weight: bold; }"
+            "QPushButton:hover { background: #cbd5e1; }"
+            "QPushButton:checked { background: #2563eb; border-color: #1d4ed8; color: #ffffff; }"
+            "QPushButton:disabled { background: #f1f5f9; color: #94a3b8; border-color: #cbd5e1; }"
+            "QStatusBar { background: #e2e8f0; color: #334155; border-top: 1px solid #cbd5e1; }"
+        ));
+    }
 }
 
 void MainWindow::setInitialOptions(const QString &uri,

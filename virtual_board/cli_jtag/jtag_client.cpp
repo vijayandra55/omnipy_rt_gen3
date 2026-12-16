@@ -1,3 +1,22 @@
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef _WIN32_WINNT
+    #define _WIN32_WINNT 0x0600
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  /* POSIX / Linux */
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 #include "jtag_client.hpp"
 #include "lqfp100_pinout.hpp"
 
@@ -5,16 +24,61 @@
 #include <fstream>
 #include <sstream>
 #include <cstring>
+#include <cerrno>
 #include <chrono>
+#include <mutex>
 #include <thread>
-#include <unistd.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <arpa/inet.h>
-#include <poll.h>
+
+#if defined(_WIN32) || defined(WIN32)
+  #include <winsock2.h>
+  #include <ws2tcpip.h>
+  #include <windows.h>
+  #ifdef _MSC_VER
+    #pragma comment(lib, "ws2_32.lib")
+  #endif
+  static void ensure_winsock_init()
+  {
+      static std::once_flag flag;
+      std::call_once(flag, []() {
+          WSADATA wsa;
+          (void)WSAStartup(MAKEWORD(2, 2), &wsa);
+      });
+  }
+  static inline int sock_recv_bytes(jtag_socket_t fd, void *buf, size_t len)
+  {
+      return ::recv(static_cast<SOCKET>(fd), static_cast<char *>(buf), static_cast<int>(len), 0);
+  }
+  static inline int sock_send_bytes(jtag_socket_t fd, const void *buf, size_t len)
+  {
+      return ::send(static_cast<SOCKET>(fd), static_cast<const char *>(buf), static_cast<int>(len), 0);
+  }
+  static inline bool sock_would_block()
+  {
+      int e = WSAGetLastError();
+      return (e == WSAEWOULDBLOCK || e == WSAEINTR);
+  }
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  #include <unistd.h>
+  #include <fcntl.h>
+  #include <sys/socket.h>
+  #include <sys/un.h>
+  #include <netinet/in.h>
+  #include <netinet/tcp.h>
+  #include <arpa/inet.h>
+  #include <poll.h>
+  static inline ssize_t sock_recv_bytes(jtag_socket_t fd, void *buf, size_t len)
+  {
+      return ::recv(fd, buf, len, 0);
+  }
+  static inline ssize_t sock_send_bytes(jtag_socket_t fd, const void *buf, size_t len)
+  {
+      return ::send(fd, buf, len, MSG_NOSIGNAL);
+  }
+  static inline bool sock_would_block()
+  {
+      return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
+  }
+#endif
 
 static void bytes_to_hex_str(const uint8_t *in, size_t len, std::string &out)
 {
@@ -50,7 +114,7 @@ static bool hex_str_to_bytes(const std::string &hex, std::vector<uint8_t> &out)
 }
 
 JtagClient::JtagClient()
-    : m_fd(-1), m_host("127.0.0.1"), m_port(4545)
+    : m_fd(kInvalidJtagSocket), m_host("127.0.0.1"), m_port(4545)
 {
 }
 
@@ -61,20 +125,37 @@ JtagClient::~JtagClient()
 
 void JtagClient::disconnect()
 {
-    if (m_fd >= 0) {
-        close(m_fd);
-        m_fd = -1;
+    if (m_fd != kInvalidJtagSocket) {
+#if defined(_WIN32) || defined(WIN32)
+        ::closesocket(static_cast<SOCKET>(m_fd));
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+        ::close(m_fd);
+#endif
+        m_fd = kInvalidJtagSocket;
     }
 }
 
-bool JtagClient::wait_for_ready(int fd, bool write, int timeout_ms)
+bool JtagClient::wait_for_ready(jtag_socket_t fd, bool write, int timeout_ms)
 {
+    if (fd == kInvalidJtagSocket) return false;
+#if defined(_WIN32) || defined(WIN32)
+    fd_set fds;
+    FD_ZERO(&fds);
+    FD_SET(static_cast<SOCKET>(fd), &fds);
+    struct timeval tv;
+    if (timeout_ms < 0) timeout_ms = 0;
+    tv.tv_sec  = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    int ret = ::select(0, write ? nullptr : &fds, write ? &fds : nullptr, nullptr, &tv);
+    return (ret > 0 && FD_ISSET(static_cast<SOCKET>(fd), &fds) != 0);
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     struct pollfd pfd;
     pfd.fd = fd;
     pfd.events = write ? POLLOUT : POLLIN;
     pfd.revents = 0;
-    int ret = poll(&pfd, 1, timeout_ms);
+    int ret = ::poll(&pfd, 1, timeout_ms);
     return (ret > 0 && ((pfd.revents & (write ? POLLOUT : POLLIN)) != 0));
+#endif
 }
 
 bool JtagClient::connect(const std::string &host, int port)
@@ -84,8 +165,59 @@ bool JtagClient::connect(const std::string &host, int port)
     m_port = port;
     m_socket_path.clear();
 
+#if defined(_WIN32) || defined(WIN32)
+    ensure_winsock_init();
+    SOCKET s = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (s == INVALID_SOCKET) {
+        return false;
+    }
+    m_fd = static_cast<jtag_socket_t>(s);
+
+    u_long nonblock = 1;
+    ::ioctlsocket(s, FIONBIO, &nonblock);
+
+    int opt = 1;
+    ::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&opt), sizeof(opt));
+
+    struct sockaddr_in sin;
+    std::memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons(static_cast<uint16_t>(port));
+    if (::inet_pton(AF_INET, host.c_str(), &sin.sin_addr) <= 0) {
+        disconnect();
+        return false;
+    }
+
+    int ret = ::connect(s, reinterpret_cast<struct sockaddr *>(&sin), sizeof(sin));
+    if (ret == SOCKET_ERROR) {
+        int werr = WSAGetLastError();
+        if (werr != WSAEWOULDBLOCK && werr != WSAEINPROGRESS) {
+            disconnect();
+            return false;
+        }
+        fd_set wfds, efds;
+        FD_ZERO(&wfds); FD_ZERO(&efds);
+        FD_SET(s, &wfds); FD_SET(s, &efds);
+        struct timeval tv = { 2, 0 };
+        int sr = ::select(0, nullptr, &wfds, &efds, &tv);
+        if (sr <= 0 || FD_ISSET(s, &efds)) {
+            disconnect();
+            return false;
+        }
+    }
+
+    int err = 0;
+    int len = static_cast<int>(sizeof(err));
+    if (::getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&err), &len) != 0 || err != 0) {
+        disconnect();
+        return false;
+    }
+
+    return true;
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     m_fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (m_fd < 0) {
+        m_fd = kInvalidJtagSocket;
         return false;
     }
 
@@ -123,6 +255,7 @@ bool JtagClient::connect(const std::string &host, int port)
     }
 
     return true;
+#endif
 }
 
 bool JtagClient::connect_unix(const std::string &socket_path)
@@ -130,8 +263,14 @@ bool JtagClient::connect_unix(const std::string &socket_path)
     disconnect();
     m_socket_path = socket_path;
 
+#if defined(_WIN32) || defined(WIN32)
+    (void)socket_path;
+    std::cerr << "[ERROR] Unix domain sockets (--sock) are only supported on Linux/POSIX. Use --host and --port on Windows.\n";
+    return false;
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     m_fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
     if (m_fd < 0) {
+        m_fd = kInvalidJtagSocket;
         return false;
     }
 
@@ -149,6 +288,7 @@ bool JtagClient::connect_unix(const std::string &socket_path)
     fcntl(m_fd, F_SETFL, flags | O_NONBLOCK);
 
     return true;
+#endif
 }
 
 std::string JtagClient::read_line(int timeout_ms)
@@ -158,7 +298,7 @@ std::string JtagClient::read_line(int timeout_ms)
 
     while (true) {
         auto now = std::chrono::steady_clock::now();
-        int elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+        int elapsed = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count());
         if (elapsed >= timeout_ms) break;
 
         int rem = timeout_ms - elapsed;
@@ -167,9 +307,9 @@ std::string JtagClient::read_line(int timeout_ms)
         }
 
         char c;
-        ssize_t n = ::recv(m_fd, &c, 1, 0);
+        auto n = sock_recv_bytes(m_fd, &c, 1);
         if (n <= 0) {
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (n < 0 && sock_would_block()) {
                 continue;
             }
             disconnect();
@@ -188,7 +328,7 @@ std::string JtagClient::read_line(int timeout_ms)
 
 bool JtagClient::send_command(const std::string &cmd, std::string &response, int timeout_ms)
 {
-    if (m_fd < 0) return false;
+    if (m_fd == kInvalidJtagSocket) return false;
 
     std::string to_send = cmd + "\n";
     size_t written = 0;
@@ -196,12 +336,12 @@ bool JtagClient::send_command(const std::string &cmd, std::string &response, int
         if (!wait_for_ready(m_fd, true, timeout_ms)) {
             return false;
         }
-        ssize_t n = ::send(m_fd, to_send.c_str() + written, to_send.length() - written, 0);
+        auto n = sock_send_bytes(m_fd, to_send.c_str() + written, to_send.length() - written);
         if (n <= 0) {
             disconnect();
             return false;
         }
-        written += n;
+        written += static_cast<size_t>(n);
     }
 
     response = read_line(timeout_ms);
@@ -553,13 +693,13 @@ bool JtagClient::flash_write(uint32_t addr, const std::vector<uint8_t> &data)
 
 bool JtagClient::flash_load_bin(uint32_t addr, const uint8_t *data, size_t size)
 {
-    if (m_fd < 0 || !data || size == 0) return false;
+    if (m_fd == kInvalidJtagSocket || !data || size == 0) return false;
 
     std::stringstream cmd;
     cmd << "FLASH_LOAD_BIN 0x" << std::hex << addr << " " << std::dec << size << "\n";
     std::string cmd_str = cmd.str();
 
-    if (::send(m_fd, cmd_str.c_str(), cmd_str.length(), 0) <= 0) {
+    if (sock_send_bytes(m_fd, cmd_str.c_str(), cmd_str.length()) <= 0) {
         return false;
     }
 
@@ -575,11 +715,11 @@ bool JtagClient::flash_load_bin(uint32_t addr, const uint8_t *data, size_t size)
         if (!wait_for_ready(m_fd, true, 5000)) {
             return false;
         }
-        ssize_t n = ::send(m_fd, data + written, size - written, 0);
+        auto n = sock_send_bytes(m_fd, data + written, size - written);
         if (n <= 0) {
             return false;
         }
-        written += n;
+        written += static_cast<size_t>(n);
     }
 
     // Read completion response

@@ -15,8 +15,10 @@ INCLUDEPATH += $$OMNI_LIB_ROOT $$OMNI_LIB_ROOT/lib
 
 win32 {
     CONFIG -= debug_and_release
+    DEFINES += WIN32
     LIBS += $$OMNI_LIB_ROOT/lib/libomni_transparent.a -lws2_32 -lm
-} else {
+} else:unix {
+    linux:DEFINES += LINUX
     LIBS += $$OMNI_LIB_ROOT/lib/libomni_transparent.a -lpthread -lm
 }
 

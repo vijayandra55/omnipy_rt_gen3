@@ -14,6 +14,16 @@
 #include <thread>
 #include <vector>
 
+#if defined(_WIN32) || defined(WIN32)
+  using jlayer_socket_t = std::uintptr_t;
+  static constexpr jlayer_socket_t kInvalidJLayerSocket = static_cast<jlayer_socket_t>(~static_cast<std::uintptr_t>(0));
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  using jlayer_socket_t = int;
+  static constexpr jlayer_socket_t kInvalidJLayerSocket = -1;
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 /*
  * Thread-safe C++17 client for OmniPy Remote JTAG & Debug6 UART (JLayer v1)
  * Connects to TCP port 15554 (external to ESP32 Z-Layer port 15555).
@@ -124,7 +134,7 @@ private:
     bool sendAll(const uint8_t *buf, size_t len);
     void setLastError(const std::string &err);
 
-    int m_fd = -1;
+    jlayer_socket_t m_fd = kInvalidJLayerSocket;
     std::atomic<bool> m_connected{false};
     std::atomic<bool> m_stopReader{false};
     std::thread m_readerThread;

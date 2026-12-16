@@ -6,14 +6,20 @@ CPP       ?= g++
 CC        ?= gcc
 RM        ?= rm
 
-# Cross-platform target OS detection (native Windows/Linux & MinGW cross-compile)
-TARGET_MACHINE := $(shell $(CC) -dumpmachine 2>/dev/null)
-ifeq ($(strip $(TARGET_MACHINE)),)
-  ifeq ($(OS),Windows_NT)
+# Cross-platform target OS detection (native Windows/Linux, MinGW cross-compile, or TARGET_OS=win32|linux)
+ifeq ($(TARGET_OS),win32)
+  IS_WINDOWS := 1
+else ifeq ($(TARGET_OS),linux)
+  IS_WINDOWS := 0
+else
+  TARGET_MACHINE := $(shell $(CC) -dumpmachine 2>/dev/null)
+  ifeq ($(strip $(TARGET_MACHINE)),)
+    ifeq ($(OS),Windows_NT)
+      IS_WINDOWS := 1
+    endif
+  else ifneq (,$(findstring mingw,$(TARGET_MACHINE))$(findstring msys,$(TARGET_MACHINE))$(findstring cygwin,$(TARGET_MACHINE))$(findstring windows,$(TARGET_MACHINE)))
     IS_WINDOWS := 1
   endif
-else ifneq (,$(findstring mingw,$(TARGET_MACHINE))$(findstring msys,$(TARGET_MACHINE))$(findstring cygwin,$(TARGET_MACHINE))$(findstring windows,$(TARGET_MACHINE)))
-  IS_WINDOWS := 1
 endif
 
 ifeq ($(IS_WINDOWS),1)
@@ -35,11 +41,11 @@ MSG_LINKING   := Linking
 MSG_CLEANING  := Cleaning
 
 ifeq ($(IS_WINDOWS),1)
-  CF1       = -O2 -Wall -Wextra -Werror -std=c11
-  CPPF1     = -O2 -Wall -Wextra -Werror -std=gnu++17
+  CF1       = -O2 -Wall -Wextra -Werror -std=c11 -DWIN32
+  CPPF1     = -O2 -Wall -Wextra -Werror -std=gnu++17 -DWIN32
 else
-  CF1       = -O2 -Wall -Wextra -Werror -std=c11 -pthread
-  CPPF1     = -O2 -Wall -Wextra -Werror -std=gnu++17 -pthread
+  CF1       = -O2 -Wall -Wextra -Werror -std=c11 -pthread -DLINUX
+  CPPF1     = -O2 -Wall -Wextra -Werror -std=gnu++17 -pthread -DLINUX
 endif
 LINKER    = $(if $(strip $(CPP_SRC)),$(CPP),$(CC))
 

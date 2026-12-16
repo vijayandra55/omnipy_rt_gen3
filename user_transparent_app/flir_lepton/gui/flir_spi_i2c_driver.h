@@ -19,6 +19,16 @@
  * ============================================================================
  */
 
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  /* POSIX / Linux */
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 #include "omni_transparent.h"
 
 #include <stdbool.h>

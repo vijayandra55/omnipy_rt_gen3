@@ -1,3 +1,19 @@
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  /* Linux / POSIX sysfs & /dev serial enumeration */
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
+
 #include "mainwindow.hpp"
 
 #include <QApplication>
@@ -15,16 +31,24 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSettings>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cstring>
+
+#if defined(_WIN32) || defined(WIN32)
+  #include <windows.h>
+#endif
 
 static const struct {
     const char *label;
@@ -56,6 +80,7 @@ static QString fmtSize(uint32_t bytes)
     return QStringLiteral("%1 B").arg(bytes);
 }
 
+#if defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
 static QString readSysfsTrim(const QString &path)
 {
     QFile f(path);
@@ -64,6 +89,7 @@ static QString readSysfsTrim(const QString &path)
     }
     return QString::fromLatin1(f.readAll()).trimmed();
 }
+#endif
 
 static void populateVendorCombo(QComboBox *cb)
 {
@@ -98,6 +124,10 @@ MainWindow::MainWindow(QWidget *parent)
     std::memset(&m_loadedImage, 0, sizeof(m_loadedImage));
 
     setupUi();
+    {
+        QSettings s;
+        m_darkTheme = s.value(QStringLiteral("darkTheme"), false).toBool();
+    }
     applyStyles();
 
     m_worker = new ProgrammerWorker();
@@ -124,8 +154,13 @@ MainWindow::MainWindow(QWidget *parent)
     onScanUsbPorts();
     updateUiEnabledState();
 
+#if defined(_WIN32) || defined(WIN32)
+    appendLog(QStringLiteral("INFO"),
+              QStringLiteral("OmniPy Mass JTAG/SWD Programmer ready. Connect via USB-CDC (COM*) or Wi-Fi Z-UDP/Z-TCP (:15555)."));
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     appendLog(QStringLiteral("INFO"),
               QStringLiteral("OmniPy Mass JTAG/SWD Programmer ready. Connect via USB-CDC (/dev/ttyACM*) or Wi-Fi Z-UDP/Z-TCP (:15555)."));
+#endif
 }
 
 MainWindow::~MainWindow()
@@ -177,6 +212,8 @@ void MainWindow::setupUi()
     m_connectBtn = new QPushButton(QStringLiteral("Connect"));
     m_connectBtn->setMinimumWidth(115);
     m_connectBtn->setObjectName(QStringLiteral("primaryBtn"));
+    m_themeBtn = new QPushButton(QStringLiteral("Dark Theme"));
+    m_themeBtn->setToolTip(QStringLiteral("Switch between Light and Dark application themes"));
 
     connRow1->addWidget(new QLabel(QStringLiteral("Transport:")));
     connRow1->addWidget(m_transportCombo);
@@ -184,6 +221,7 @@ void MainWindow::setupUi()
     connRow1->addWidget(m_endpointCombo, 1);
     connRow1->addWidget(m_scanUsbBtn);
     connRow1->addWidget(m_connectBtn);
+    connRow1->addWidget(m_themeBtn);
 
     auto *connRow2 = new QHBoxLayout();
     m_boardInfoLabel = new QLabel(QStringLiteral("Board: Disconnected"));
@@ -533,11 +571,18 @@ void MainWindow::setupUi()
     setCentralWidget(central);
     statusBar()->showMessage(QStringLiteral("Disconnected"));
 
+    QMenu *viewMenu = menuBar()->addMenu(QStringLiteral("&View"));
+    QAction *actLight = viewMenu->addAction(QStringLiteral("&Light Theme"));
+    QAction *actDark  = viewMenu->addAction(QStringLiteral("&Dark Theme"));
+    connect(actLight, &QAction::triggered, this, [this]() { applyTheme(false); });
+    connect(actDark,  &QAction::triggered, this, [this]() { applyTheme(true); });
+
     /* Wire up UI signals */
     connect(m_transportCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onTransportChanged);
     connect(m_scanUsbBtn,      &QPushButton::clicked, this, &MainWindow::onScanUsbPorts);
     connect(m_connectBtn,      &QPushButton::clicked, this, &MainWindow::onConnectToggle);
+    connect(m_themeBtn,        &QPushButton::clicked, this, &MainWindow::onToggleTheme);
 
     connect(m_vaultTable,      &QTableWidget::itemSelectionChanged, this, &MainWindow::onVaultSelectionChanged);
     connect(m_vaultRefreshBtn, &QPushButton::clicked, this, [this]() {
@@ -567,40 +612,104 @@ void MainWindow::setupUi()
     connect(m_prodResetBtn,    &QPushButton::clicked, this, &MainWindow::onResetProdCounters);
 }
 
+void MainWindow::onToggleTheme()
+{
+    applyTheme(!m_darkTheme);
+}
+
+void MainWindow::applyTheme(bool dark)
+{
+    m_darkTheme = dark;
+    QSettings s;
+    s.setValue(QStringLiteral("darkTheme"), dark);
+    applyStyles();
+}
+
 void MainWindow::applyStyles()
 {
-    setStyleSheet(QStringLiteral(
-        "QMainWindow { background: #141923; color: #e2e8f0; }"
-        "QWidget { color: #e2e8f0; font-size: 12px; }"
-        "QGroupBox { border: 1px solid #2b3648; border-radius: 6px; margin-top: 10px; padding-top: 6px; font-weight: bold; color: #93c5fd; }"
-        "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }"
-        "QLineEdit, QComboBox, QTableWidget, QPlainTextEdit { background: #0f141d; border: 1px solid #2e3b50; border-radius: 4px; padding: 3px 6px; color: #f1f5f9; }"
-        "QTableWidget { alternate-background-color: #161e2b; gridline-color: #233044; }"
-        "QHeaderView::section { background: #1e293b; color: #cbd5e1; padding: 4px; border: 1px solid #2e3b50; font-weight: bold; }"
-        "QPushButton { background: #243247; border: 1px solid #3a4d6a; border-radius: 4px; padding: 5px 10px; color: #f8fafc; font-weight: bold; }"
-        "QPushButton:hover { background: #2f425e; }"
-        "QPushButton:disabled { background: #1a212e; color: #64748b; border-color: #253042; }"
-        "QPushButton#primaryBtn { background: #1d4ed8; border-color: #3b82f6; }"
-        "QPushButton#primaryBtn:hover { background: #2563eb; }"
-        "QPushButton#programBtn { background: #15803d; border-color: #22c55e; font-size: 13px; }"
-        "QPushButton#programBtn:hover { background: #16a34a; }"
-        "QPushButton#dangerBtn { background: #991b1b; border-color: #ef4444; }"
-        "QPushButton#dangerBtn:hover { background: #b91c1c; }"
-        "QProgressBar { border: 1px solid #2e3b50; border-radius: 4px; text-align: center; background: #0f141d; height: 20px; }"
-        "QProgressBar::chunk { background: #2563eb; border-radius: 3px; }"
-        "QTabWidget::pane { border: 1px solid #2b3648; background: #141923; }"
-        "QTabBar::tab { background: #1e293b; color: #cbd5e1; padding: 6px 12px; border: 1px solid #2b3648; border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; }"
-        "QTabBar::tab:selected { background: #2563eb; color: #ffffff; font-weight: bold; }"
-        "QLabel#bannerIdle { background: #1e293b; border: 1px solid #475569; border-radius: 5px; color: #cbd5e1; font-weight: bold; font-size: 13px; padding: 4px; }"
-        "QLabel#bannerAttached { background: #14532d; border: 2px solid #22c55e; border-radius: 5px; color: #dcfce7; font-weight: bold; font-size: 13px; padding: 4px; }"
-        "QLabel#bannerDetached { background: #7f1d1d; border: 2px solid #ef4444; border-radius: 5px; color: #fee2e2; font-weight: bold; font-size: 13px; padding: 4px; }"
-        "QLabel#badgePass { background: #14532d; color: #86efac; border: 1px solid #22c55e; border-radius: 4px; padding: 3px 10px; font-weight: bold; }"
-        "QLabel#badgeFail { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; border-radius: 4px; padding: 3px 10px; font-weight: bold; }"
-        "QLabel#badgeMuted { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 4px; padding: 3px 8px; }"
-        "QLabel#monoLabel { font-family: monospace; color: #cbd5e1; }"
-        "QLabel#subtleLabel { color: #94a3b8; }"
-        "QPlainTextEdit#monoBox { font-family: monospace; font-size: 11px; }"
-    ));
+    if (m_themeBtn) {
+        m_themeBtn->setText(m_darkTheme ? QStringLiteral("Light Theme") : QStringLiteral("Dark Theme"));
+    }
+
+    if (m_darkTheme) {
+        setStyleSheet(QStringLiteral(
+            "QMainWindow { background: #141923; color: #e2e8f0; }"
+            "QWidget { color: #e2e8f0; font-size: 12px; }"
+            "QMenuBar { background: #0f141d; color: #e2e8f0; border-bottom: 1px solid #2b3648; }"
+            "QMenuBar::item:selected { background: #1d4ed8; color: #ffffff; }"
+            "QMenu { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; }"
+            "QMenu::item:selected { background: #2563eb; color: #ffffff; }"
+            "QGroupBox { border: 1px solid #2b3648; border-radius: 6px; margin-top: 10px; padding-top: 6px; font-weight: bold; color: #93c5fd; }"
+            "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }"
+            "QLineEdit, QComboBox, QTableWidget, QPlainTextEdit { background: #0f141d; border: 1px solid #2e3b50; border-radius: 4px; padding: 3px 6px; color: #f1f5f9; }"
+            "QComboBox QAbstractItemView { background: #0f141d; color: #f1f5f9; selection-background-color: #2563eb; }"
+            "QTableWidget { alternate-background-color: #161e2b; gridline-color: #233044; }"
+            "QHeaderView::section { background: #1e293b; color: #cbd5e1; padding: 4px; border: 1px solid #2e3b50; font-weight: bold; }"
+            "QPushButton { background: #243247; border: 1px solid #3a4d6a; border-radius: 4px; padding: 5px 10px; color: #f8fafc; font-weight: bold; }"
+            "QPushButton:hover { background: #2f425e; }"
+            "QPushButton:disabled { background: #1a212e; color: #64748b; border-color: #253042; }"
+            "QPushButton#primaryBtn { background: #1d4ed8; border-color: #3b82f6; color: #ffffff; }"
+            "QPushButton#primaryBtn:hover { background: #2563eb; }"
+            "QPushButton#programBtn { background: #15803d; border-color: #22c55e; color: #ffffff; font-size: 13px; }"
+            "QPushButton#programBtn:hover { background: #16a34a; }"
+            "QPushButton#dangerBtn { background: #991b1b; border-color: #ef4444; color: #ffffff; }"
+            "QPushButton#dangerBtn:hover { background: #b91c1c; }"
+            "QProgressBar { border: 1px solid #2e3b50; border-radius: 4px; text-align: center; background: #0f141d; height: 20px; color: #f8fafc; }"
+            "QProgressBar::chunk { background: #2563eb; border-radius: 3px; }"
+            "QTabWidget::pane { border: 1px solid #2b3648; background: #141923; }"
+            "QTabBar::tab { background: #1e293b; color: #cbd5e1; padding: 6px 12px; border: 1px solid #2b3648; border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; }"
+            "QTabBar::tab:selected { background: #2563eb; color: #ffffff; font-weight: bold; }"
+            "QLabel#bannerIdle { background: #1e293b; border: 1px solid #475569; border-radius: 5px; color: #cbd5e1; font-weight: bold; font-size: 13px; padding: 4px; }"
+            "QLabel#bannerAttached { background: #14532d; border: 2px solid #22c55e; border-radius: 5px; color: #dcfce7; font-weight: bold; font-size: 13px; padding: 4px; }"
+            "QLabel#bannerDetached { background: #7f1d1d; border: 2px solid #ef4444; border-radius: 5px; color: #fee2e2; font-weight: bold; font-size: 13px; padding: 4px; }"
+            "QLabel#badgePass { background: #14532d; color: #86efac; border: 1px solid #22c55e; border-radius: 4px; padding: 3px 10px; font-weight: bold; }"
+            "QLabel#badgeFail { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; border-radius: 4px; padding: 3px 10px; font-weight: bold; }"
+            "QLabel#badgeMuted { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 4px; padding: 3px 8px; }"
+            "QLabel#monoLabel { font-family: monospace; color: #cbd5e1; }"
+            "QLabel#subtleLabel { color: #94a3b8; }"
+            "QPlainTextEdit#monoBox { font-family: monospace; font-size: 11px; }"
+            "QStatusBar { background: #0f141d; color: #cbd5e1; border-top: 1px solid #2b3648; }"
+        ));
+    } else {
+        setStyleSheet(QStringLiteral(
+            "QMainWindow { background: #f1f5f9; color: #0f172a; }"
+            "QWidget { color: #0f172a; font-size: 12px; }"
+            "QMenuBar { background: #ffffff; color: #0f172a; border-bottom: 1px solid #cbd5e1; }"
+            "QMenuBar::item:selected { background: #dbeafe; color: #1e3a8a; }"
+            "QMenu { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; }"
+            "QMenu::item:selected { background: #2563eb; color: #ffffff; }"
+            "QGroupBox { border: 1px solid #cbd5e1; border-radius: 6px; margin-top: 10px; padding-top: 6px; font-weight: bold; color: #1d4ed8; background: #ffffff; }"
+            "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }"
+            "QLineEdit, QComboBox, QTableWidget, QPlainTextEdit { background: #ffffff; border: 1px solid #94a3b8; border-radius: 4px; padding: 3px 6px; color: #0f172a; }"
+            "QComboBox QAbstractItemView { background: #ffffff; color: #0f172a; selection-background-color: #2563eb; selection-color: #ffffff; }"
+            "QTableWidget { alternate-background-color: #f8fafc; gridline-color: #e2e8f0; }"
+            "QHeaderView::section { background: #e2e8f0; color: #1e293b; padding: 4px; border: 1px solid #cbd5e1; font-weight: bold; }"
+            "QPushButton { background: #e2e8f0; border: 1px solid #94a3b8; border-radius: 4px; padding: 5px 10px; color: #0f172a; font-weight: bold; }"
+            "QPushButton:hover { background: #cbd5e1; }"
+            "QPushButton:disabled { background: #f1f5f9; color: #94a3b8; border-color: #cbd5e1; }"
+            "QPushButton#primaryBtn { background: #2563eb; border-color: #1d4ed8; color: #ffffff; }"
+            "QPushButton#primaryBtn:hover { background: #1d4ed8; }"
+            "QPushButton#programBtn { background: #16a34a; border-color: #15803d; color: #ffffff; font-size: 13px; }"
+            "QPushButton#programBtn:hover { background: #15803d; }"
+            "QPushButton#dangerBtn { background: #dc2626; border-color: #b91c1c; color: #ffffff; }"
+            "QPushButton#dangerBtn:hover { background: #b91c1c; }"
+            "QProgressBar { border: 1px solid #94a3b8; border-radius: 4px; text-align: center; background: #e2e8f0; height: 20px; color: #0f172a; }"
+            "QProgressBar::chunk { background: #2563eb; border-radius: 3px; }"
+            "QTabWidget::pane { border: 1px solid #cbd5e1; background: #ffffff; }"
+            "QTabBar::tab { background: #e2e8f0; color: #334155; padding: 6px 12px; border: 1px solid #cbd5e1; border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; }"
+            "QTabBar::tab:selected { background: #2563eb; color: #ffffff; font-weight: bold; }"
+            "QLabel#bannerIdle { background: #e2e8f0; border: 1px solid #94a3b8; border-radius: 5px; color: #334155; font-weight: bold; font-size: 13px; padding: 4px; }"
+            "QLabel#bannerAttached { background: #dcfce7; border: 2px solid #16a34a; border-radius: 5px; color: #14532d; font-weight: bold; font-size: 13px; padding: 4px; }"
+            "QLabel#bannerDetached { background: #fee2e2; border: 2px solid #dc2626; border-radius: 5px; color: #7f1d1d; font-weight: bold; font-size: 13px; padding: 4px; }"
+            "QLabel#badgePass { background: #dcfce7; color: #166534; border: 1px solid #22c55e; border-radius: 4px; padding: 3px 10px; font-weight: bold; }"
+            "QLabel#badgeFail { background: #fee2e2; color: #991b1b; border: 1px solid #ef4444; border-radius: 4px; padding: 3px 10px; font-weight: bold; }"
+            "QLabel#badgeMuted { background: #e2e8f0; color: #334155; border: 1px solid #cbd5e1; border-radius: 4px; padding: 3px 8px; }"
+            "QLabel#monoLabel { font-family: monospace; color: #0f172a; }"
+            "QLabel#subtleLabel { color: #475569; }"
+            "QPlainTextEdit#monoBox { font-family: monospace; font-size: 11px; }"
+            "QStatusBar { background: #e2e8f0; color: #334155; border-top: 1px solid #cbd5e1; }"
+        ));
+    }
 }
 
 void MainWindow::onScanUsbPorts()
@@ -609,6 +718,34 @@ void MainWindow::onScanUsbPorts()
     m_endpointCombo->clear();
 
     if (transport == 0) {
+#if defined(_WIN32) || defined(WIN32)
+        QVector<int> comNums;
+        QByteArray devBuf(65536, '\0');
+        DWORD nChars = ::QueryDosDeviceA(nullptr, devBuf.data(), static_cast<DWORD>(devBuf.size()));
+        if (nChars > 0) {
+            const char *p = devBuf.constData();
+            const char *end = p + nChars;
+            while (p < end && *p != '\0') {
+                const QString name = QString::fromLatin1(p);
+                if (name.startsWith(QStringLiteral("COM"), Qt::CaseInsensitive)) {
+                    bool ok = false;
+                    int num = name.mid(3).toInt(&ok);
+                    if (ok && num > 0 && !comNums.contains(num)) {
+                        comNums.append(num);
+                    }
+                }
+                p += std::strlen(p) + 1;
+            }
+        }
+        std::sort(comNums.begin(), comNums.end());
+        for (int num : comNums) {
+            QString portName = QStringLiteral("COM%1").arg(num);
+            m_endpointCombo->addItem(portName, portName);
+        }
+        if (m_endpointCombo->count() == 0) {
+            m_endpointCombo->addItem(QStringLiteral("COM3"), QStringLiteral("COM3"));
+        }
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         QDir devDir(QStringLiteral("/dev"));
         QStringList entries = devDir.entryList(
             { QStringLiteral("ttyACM*"), QStringLiteral("ttyUSB*") },
@@ -639,6 +776,7 @@ void MainWindow::onScanUsbPorts()
         } else if (omnipyIdx >= 0) {
             m_endpointCombo->setCurrentIndex(omnipyIdx);
         }
+#endif
     } else {
         m_endpointCombo->addItem(QStringLiteral("127.0.0.1:15555 (QEMU / Local Emu)"), QStringLiteral("127.0.0.1:15555"));
         m_endpointCombo->addItem(QStringLiteral("192.168.4.1:15555 (OmniPy AP)"),      QStringLiteral("192.168.4.1:15555"));
@@ -681,7 +819,11 @@ void MainWindow::connectUri(const QString &uri)
         m_transportCombo->setCurrentIndex(1);
     } else if (uri.startsWith(QStringLiteral("ztcp://"))) {
         m_transportCombo->setCurrentIndex(2);
-    } else if (uri.startsWith(QStringLiteral("serial://")) || uri.startsWith(QStringLiteral("uart://")) || uri.startsWith(QStringLiteral("/dev/"))) {
+    } else if (uri.startsWith(QStringLiteral("serial://"), Qt::CaseInsensitive) ||
+               uri.startsWith(QStringLiteral("uart://"), Qt::CaseInsensitive) ||
+               uri.startsWith(QStringLiteral("/dev/")) ||
+               uri.startsWith(QStringLiteral("COM"), Qt::CaseInsensitive) ||
+               uri.startsWith(QStringLiteral("\\\\.\\COM"), Qt::CaseInsensitive)) {
         m_transportCombo->setCurrentIndex(0);
     }
     m_endpointCombo->setCurrentText(uri);

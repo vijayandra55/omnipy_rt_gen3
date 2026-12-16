@@ -1,10 +1,22 @@
-#if !defined(_WIN32)
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef _WIN32_WINNT
+    #define _WIN32_WINNT 0x0600
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
   #ifndef _POSIX_C_SOURCE
     #define _POSIX_C_SOURCE 200809L
   #endif
   #ifndef _DEFAULT_SOURCE
     #define _DEFAULT_SOURCE
   #endif
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
 #endif
 
 #include "ztransport.h"
@@ -16,8 +28,7 @@
 #include <math.h>
 #include <stdarg.h>
 
-#ifdef _WIN32
-  #define WIN32_LEAN_AND_MEAN
+#if defined(_WIN32) || defined(WIN32)
   #include <winsock2.h>
   #include <ws2tcpip.h>
   #include <windows.h>
@@ -26,7 +37,7 @@
   #endif
   typedef SOCKET omni_sock_t;
   #define OMNI_INVALID_SOCK INVALID_SOCKET
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
   #include <unistd.h>
   #include <fcntl.h>
   #include <errno.h>
@@ -42,6 +53,8 @@
   #include <netdb.h>
   typedef int omni_sock_t;
   #define OMNI_INVALID_SOCK (-1)
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
 #endif
 
 #define RX_RING_CAP 8192U
@@ -49,10 +62,10 @@
 struct omni_device {
     omni_proto_t proto;
     omni_sock_t  sock;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     HANDLE       serial_handle;
     CRITICAL_SECTION lock;
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     pthread_mutex_t  lock;
 #endif
     bool         connected;
@@ -81,9 +94,9 @@ struct omni_device {
 
 static uint64_t monotonic_ms(void)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     return (uint64_t)GetTickCount64();
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
@@ -97,9 +110,9 @@ uint64_t omni_monotonic_ms(void)
 
 void omni_sleep_ms(uint32_t ms)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     Sleep(ms);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     struct timespec ts;
     ts.tv_sec  = (time_t)(ms / 1000U);
     ts.tv_nsec = (long)((ms % 1000U) * 1000000UL);
@@ -109,18 +122,18 @@ void omni_sleep_ms(uint32_t ms)
 
 static void dev_lock(omni_device_t *dev)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     EnterCriticalSection(&dev->lock);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     pthread_mutex_lock(&dev->lock);
 #endif
 }
 
 static void dev_unlock(omni_device_t *dev)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     LeaveCriticalSection(&dev->lock);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     pthread_mutex_unlock(&dev->lock);
 #endif
 }
@@ -205,7 +218,7 @@ static bool send_raw(omni_device_t *dev, const uint8_t *data, size_t len)
 {
     if (!dev || !dev->connected) return false;
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     if (dev->is_serial) {
         DWORD wr = 0;
         return WriteFile(dev->serial_handle, data, (DWORD)len, &wr, NULL) && wr == (DWORD)len;
@@ -223,7 +236,7 @@ static bool send_raw(omni_device_t *dev, const uint8_t *data, size_t len)
         else { dev_set_error(dev, "TCP send failed (WSA %d)", WSAGetLastError()); return false; }
     }
     return true;
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     if (dev->is_udp) {
         ssize_t n = sendto(dev->sock, data, len, 0,
                            (const struct sockaddr *)&dev->udp_peer, dev->udp_peer_len);
@@ -272,11 +285,11 @@ static bool send_ack(omni_device_t *dev, uint16_t mid, uint16_t crc, uint16_t pk
     ack[6] = (uint8_t)((pkt_len >> 8) & 0xFFU);
     ack[7] = (uint8_t)(pkt_len & 0xFFU);
     if (dev->is_udp && dev->has_udp_from) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
         int n = sendto(dev->sock, (const char *)ack, (int)sizeof(ack), 0,
                        (const struct sockaddr *)&dev->udp_last_from, (int)dev->udp_last_from_len);
         return (n == (int)sizeof(ack));
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         ssize_t n = sendto(dev->sock, ack, sizeof(ack), 0,
                            (const struct sockaddr *)&dev->udp_last_from, dev->udp_last_from_len);
         return (n == (ssize_t)sizeof(ack));
@@ -289,7 +302,7 @@ static int recv_raw(omni_device_t *dev, uint8_t *buf, size_t cap, uint32_t timeo
 {
     if (!dev || !dev->connected) return -1;
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     if (dev->is_serial) {
         uint64_t deadline = monotonic_ms() + timeout_ms;
         for (;;) {
@@ -332,7 +345,7 @@ static int recv_raw(omni_device_t *dev, uint8_t *buf, size_t cap, uint32_t timeo
         if (n < 0) return (WSAGetLastError() == WSAEWOULDBLOCK) ? 0 : -1;
         return n;
     }
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     struct pollfd pfd;
     pfd.fd = dev->sock;
     pfd.events = POLLIN;
@@ -438,10 +451,10 @@ static bool open_udp(omni_device_t *dev, const char *host, uint16_t port)
     local.sin_port        = 0;
     bind(s, (struct sockaddr *)&local, sizeof(local));
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     u_long nb = 1;
     ioctlsocket(s, FIONBIO, &nb);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     int fl = fcntl(s, F_GETFL, 0);
     if (fl >= 0) fcntl(s, F_SETFL, fl | O_NONBLOCK);
 #endif
@@ -467,7 +480,7 @@ static bool open_tcp(omni_device_t *dev, const char *host, uint16_t port, uint32
         return false;
     }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     u_long nb = 1;
     ioctlsocket(s, FIONBIO, &nb);
     int rc = connect(s, (struct sockaddr *)&saddr, sizeof(saddr));
@@ -497,7 +510,7 @@ static bool open_tcp(omni_device_t *dev, const char *host, uint16_t port, uint32
     }
     int one = 1;
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof(one));
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     int fl = fcntl(s, F_GETFL, 0);
     if (fl >= 0) fcntl(s, F_SETFL, fl | O_NONBLOCK);
 
@@ -535,7 +548,7 @@ static bool open_tcp(omni_device_t *dev, const char *host, uint16_t port, uint32
     return true;
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(WIN32)
 static speed_t baud_to_termios(uint32_t baud)
 {
     switch (baud) {
@@ -554,7 +567,7 @@ static speed_t baud_to_termios(uint32_t baud)
 
 static bool open_serial(omni_device_t *dev, const char *path, uint32_t baud)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     char win_path[256];
     if (strncmp(path, "\\\\.\\", 4) == 0)
         snprintf(win_path, sizeof(win_path), "%s", path);
@@ -589,7 +602,7 @@ static bool open_serial(omni_device_t *dev, const char *path, uint32_t baud)
     omni_sleep_ms(60);
     drain_rx(dev);
     return true;
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (fd < 0) {
         dev_set_error(dev, "Failed to open serial port %s: %s", path, strerror(errno));
@@ -626,7 +639,7 @@ static bool open_serial(omni_device_t *dev, const char *path, uint32_t baud)
 
 static omni_device_t *alloc_device(void)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     static bool s_wsa_init = false;
     if (!s_wsa_init) {
         WSADATA wsa;
@@ -637,10 +650,10 @@ static omni_device_t *alloc_device(void)
     omni_device_t *dev = (omni_device_t *)calloc(1, sizeof(omni_device_t));
     if (!dev) return NULL;
     dev->sock       = OMNI_INVALID_SOCK;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     dev->serial_handle = INVALID_HANDLE_VALUE;
     InitializeCriticalSection(&dev->lock);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     pthread_mutexattr_t attr;
     pthread_mutexattr_init(&attr);
     pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
@@ -759,14 +772,14 @@ void omni_disconnect(omni_device_t *dev)
     if (!dev) return;
     dev_lock(dev);
     if (dev->sock != OMNI_INVALID_SOCK) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
         closesocket(dev->sock);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
         close(dev->sock);
 #endif
         dev->sock = OMNI_INVALID_SOCK;
     }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     if (dev->serial_handle != INVALID_HANDLE_VALUE) {
         CloseHandle(dev->serial_handle);
         dev->serial_handle = INVALID_HANDLE_VALUE;
@@ -775,9 +788,9 @@ void omni_disconnect(omni_device_t *dev)
     dev->connected = false;
     dev_unlock(dev);
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(WIN32)
     DeleteCriticalSection(&dev->lock);
-#else
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     pthread_mutex_destroy(&dev->lock);
 #endif
     free(dev);

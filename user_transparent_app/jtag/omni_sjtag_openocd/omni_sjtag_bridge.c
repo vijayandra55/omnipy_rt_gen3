@@ -24,8 +24,26 @@
  * ============================================================================
  */
 
-#define _XOPEN_SOURCE 600
-#define _POSIX_C_SOURCE 200809L
+#if defined(_WIN32) || defined(WIN32)
+  #ifndef _CRT_SECURE_NO_WARNINGS
+    #define _CRT_SECURE_NO_WARNINGS
+  #endif
+  #ifndef _WIN32_WINNT
+    #define _WIN32_WINNT 0x0600
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  #ifndef _XOPEN_SOURCE
+    #define _XOPEN_SOURCE 600
+  #endif
+  #ifndef _POSIX_C_SOURCE
+    #define _POSIX_C_SOURCE 200809L
+  #endif
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
 
 #include "omni_transparent.h"
 
@@ -34,64 +52,131 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
-#include <strings.h>
 #include <ctype.h>
 #include <errno.h>
 #include <signal.h>
 #include <time.h>
-#include <unistd.h>
-#include <fcntl.h>
-#include <termios.h>
-#include <poll.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <arpa/inet.h>
+
+#if defined(_WIN32) || defined(WIN32)
+  #include <winsock2.h>
+  #include <ws2tcpip.h>
+  #include <windows.h>
+  #ifdef _MSC_VER
+    #pragma comment(lib, "ws2_32.lib")
+  #endif
+  typedef SOCKET sj_sock_t;
+  #define SJ_INV_SOCK INVALID_SOCKET
+  static inline void sj_close_sock(sj_sock_t s) { closesocket(s); }
+  static inline int sj_strcasecmp(const char *a, const char *b) { return _stricmp(a, b); }
+  static inline bool sj_last_eintr(void) { return false; }
+  static inline void sj_print_sock_err(const char *label) {
+      fprintf(stderr, "%s: WSA error %d\n", label, WSAGetLastError());
+  }
+  static inline int sj_sock_poll_read(sj_sock_t s, int timeout_ms) {
+      fd_set rfds;
+      FD_ZERO(&rfds);
+      FD_SET(s, &rfds);
+      struct timeval tv;
+      if (timeout_ms < 0) timeout_ms = 0;
+      tv.tv_sec  = timeout_ms / 1000;
+      tv.tv_usec = (timeout_ms % 1000) * 1000;
+      return select(0, &rfds, NULL, NULL, &tv);
+  }
+  static inline int sj_sock_recv(sj_sock_t s, void *buf, size_t len, int flags) {
+      return recv(s, (char *)buf, (int)len, flags);
+  }
+  static bool sj_sock_write_all(sj_sock_t s, const uint8_t *buf, size_t len) {
+      size_t sent = 0;
+      while (sent < len) {
+          int n = send(s, (const char *)(buf + sent), (int)(len - sent), 0);
+          if (n <= 0) return false;
+          sent += (size_t)n;
+      }
+      return true;
+  }
+  static uint64_t monotonic_ms(void) {
+      return (uint64_t)GetTickCount64();
+  }
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
+  #include <strings.h>
+  #include <unistd.h>
+  #include <fcntl.h>
+  #include <termios.h>
+  #include <poll.h>
+  #include <sys/types.h>
+  #include <sys/stat.h>
+  #include <sys/socket.h>
+  #include <netinet/in.h>
+  #include <netinet/tcp.h>
+  #include <arpa/inet.h>
+  typedef int sj_sock_t;
+  #define SJ_INV_SOCK (-1)
+  static inline void sj_close_sock(sj_sock_t s) { close(s); }
+  static inline int sj_strcasecmp(const char *a, const char *b) { return strcasecmp(a, b); }
+  static inline bool sj_last_eintr(void) { return errno == EINTR; }
+  static inline void sj_print_sock_err(const char *label) { perror(label); }
+  static inline int sj_sock_poll_read(sj_sock_t s, int timeout_ms) {
+      struct pollfd pfd = { s, POLLIN, 0 };
+      return poll(&pfd, 1, timeout_ms);
+  }
+  static inline int sj_sock_recv(sj_sock_t s, void *buf, size_t len, int flags) {
+      ssize_t n = recv(s, buf, len, flags);
+      return (int)n;
+  }
+  static bool sj_sock_write_all(sj_sock_t s, const uint8_t *buf, size_t len) {
+      size_t sent = 0;
+      while (sent < len) {
+          ssize_t n = send(s, buf + sent, len - sent, MSG_NOSIGNAL);
+          if (n < 0) {
+              if (errno == EINTR) continue;
+              return false;
+          }
+          if (n == 0) return false;
+          sent += (size_t)n;
+      }
+      return true;
+  }
+  static bool write_all_fd(int fd, const uint8_t *buf, size_t len) {
+      size_t sent = 0;
+      while (sent < len) {
+          ssize_t n = write(fd, buf + sent, len - sent);
+          if (n < 0) {
+              if (errno == EINTR) continue;
+              return false;
+          }
+          if (n == 0) return false;
+          sent += (size_t)n;
+      }
+      return true;
+  }
+  static uint64_t monotonic_ms(void) {
+      struct timespec ts;
+      clock_gettime(CLOCK_MONOTONIC, &ts);
+      return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
+  }
+#else
+  #error "Unsupported platform: define WIN32 or LINUX"
+#endif
 
 static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int sig) { (void)sig; g_stop = 1; }
 
-static bool write_all_fd(int fd, const uint8_t *buf, size_t len)
-{
-    size_t sent = 0;
-    while (sent < len) {
-        ssize_t n = write(fd, buf + sent, len - sent);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            return false;
-        }
-        if (n == 0) return false;
-        sent += (size_t)n;
-    }
-    return true;
-}
-
-static uint64_t monotonic_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
-}
-
-static bool read_exact_fd(int fd, uint8_t *buf, size_t len, int timeout_ms)
+static bool read_exact_sock(sj_sock_t s, uint8_t *buf, size_t len, int timeout_ms)
 {
     size_t got = 0;
     uint64_t deadline = monotonic_ms() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
     while (got < len && !g_stop) {
         uint64_t now = monotonic_ms();
         int rem = (now >= deadline) ? 0 : (int)(deadline - now);
-        struct pollfd pfd = { fd, POLLIN, 0 };
-        int pr = poll(&pfd, 1, rem);
+        int pr = sj_sock_poll_read(s, rem);
         if (pr < 0) {
-            if (errno == EINTR) continue;
+            if (sj_last_eintr()) continue;
             return false;
         }
         if (pr == 0) return false;
-        ssize_t n = read(fd, buf + got, len - got);
+        int n = sj_sock_recv(s, buf + got, len - got, 0);
         if (n < 0) {
-            if (errno == EINTR) continue;
+            if (sj_last_eintr()) continue;
             return false;
         }
         if (n == 0) return false;
@@ -145,6 +230,19 @@ static void cli_prog_cb(const char *phase, size_t done, size_t total, void *user
  *   transport select swd
  *   source [find target/stm32f4x.cfg]
  * ============================================================================ */
+#if defined(_WIN32) || defined(WIN32)
+static int run_openocd_swd_pty(omni_sjtag_t *sj, const char *link_path, bool verbose)
+{
+    (void)sj;
+    (void)link_path;
+    (void)verbose;
+    fprintf(stderr,
+            "ERROR: --openocd-swd-pty requires Linux/POSIX PTY support.\n"
+            "       On Windows, use --openocd-rbb-port 9824 (OpenOCD remote_bitbang TCP),\n"
+            "       --gdb-port 3333 (direct GDB RSP server), or direct CLI commands.\n");
+    return 1;
+}
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
 static bool bp_flush_wr_batch(omni_sjtag_t *sj,
                               omni_sjtag_swd_batch_op_t *batch,
                               size_t *cnt,
@@ -594,6 +692,7 @@ static int run_openocd_swd_pty(omni_sjtag_t *sj, const char *link_path, bool ver
     close(master);
     return 0;
 }
+#endif
 
 /* ============================================================================
  * MODE 2: OpenOCD `remote_bitbang` TCP Server (JTAG + SWD)
@@ -603,53 +702,54 @@ static int run_openocd_swd_pty(omni_sjtag_t *sj, const char *link_path, bool ver
  *   remote_bitbang host 127.0.0.1
  *   remote_bitbang port 9824
  * ============================================================================ */
-static int make_tcp_listener(uint16_t port)
+static sj_sock_t make_tcp_listener(uint16_t port)
 {
-    int s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s < 0) return -1;
+    sj_sock_t s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s == SJ_INV_SOCK) return SJ_INV_SOCK;
     int one = 1;
-    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family      = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port        = htons(port);
     if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(s, 2) != 0) {
-        close(s);
-        return -1;
+        sj_close_sock(s);
+        return SJ_INV_SOCK;
     }
     return s;
 }
 
 static int run_openocd_rbb_server(omni_sjtag_t *sj, uint16_t port, bool verbose)
 {
-    int srv = make_tcp_listener(port);
-    if (srv < 0) { perror("rbb listen"); return 1; }
+    sj_sock_t srv = make_tcp_listener(port);
+    if (srv == SJ_INV_SOCK) { sj_print_sock_err("rbb listen"); return 1; }
     printf("[OPENOCD-RBB] Listening on 127.0.0.1:%u (OpenOCD remote_bitbang JTAG/SWD)\n", port);
     fflush(stdout);
 
     while (!g_stop) {
-        struct pollfd pfd = { srv, POLLIN, 0 };
-        if (poll(&pfd, 1, 200) <= 0) continue;
-        int cli = accept(srv, NULL, NULL);
-        if (cli < 0) continue;
+        if (sj_sock_poll_read(srv, 200) <= 0) continue;
+        sj_sock_t cli = accept(srv, NULL, NULL);
+        if (cli == SJ_INV_SOCK) continue;
         int one = 1;
-        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof(one));
         printf("[OPENOCD-RBB] Client connected.\n");
         fflush(stdout);
 
         uint8_t cmd_buf[OMNI_SJTAG_MAX_DATA];
         uint8_t rx_buf[OMNI_SJTAG_MAX_DATA];
         while (!g_stop) {
-            struct pollfd cp = { cli, POLLIN, 0 };
-            int pr = poll(&cp, 1, 200);
+            int pr = sj_sock_poll_read(cli, 200);
             if (pr == 0) continue;
-            if (pr < 0) break;
-            ssize_t n = recv(cli, cmd_buf, sizeof(cmd_buf), 0);
+            if (pr < 0) {
+                if (sj_last_eintr()) continue;
+                break;
+            }
+            int n = sj_sock_recv(cli, cmd_buf, sizeof(cmd_buf), 0);
             if (n <= 0) break;
 
             bool quit = false;
-            for (ssize_t i = 0; i < n; i++) {
+            for (int i = 0; i < n; i++) {
                 if (cmd_buf[i] == 'Q') { quit = true; n = i; break; }
             }
             if (n > 0) {
@@ -657,19 +757,19 @@ static int run_openocd_rbb_server(omni_sjtag_t *sj, uint16_t port, bool verbose)
                 omni_status_t st = omni_sjtag_bitbang_batch(sj, cmd_buf, (size_t)n,
                                                             rx_buf, sizeof(rx_buf), &rx_len);
                 if (verbose || st != OMNI_OK) {
-                    fprintf(stderr, "[RBB] batch %zd cmds -> %zu reads (st=%s)\n",
+                    fprintf(stderr, "[RBB] batch %d cmds -> %zu reads (st=%s)\n",
                             n, rx_len, omni_status_str(st));
                 }
                 if (st != OMNI_OK) break; /* Never desynchronize OpenOCD bitbang stream */
-                if (rx_len > 0 && !write_all_fd(cli, rx_buf, rx_len)) break;
+                if (rx_len > 0 && !sj_sock_write_all(cli, rx_buf, rx_len)) break;
             }
             if (quit) break;
         }
-        close(cli);
+        sj_close_sock(cli);
         printf("[OPENOCD-RBB] Client disconnected.\n");
         fflush(stdout);
     }
-    close(srv);
+    sj_close_sock(srv);
     return 0;
 }
 
@@ -713,7 +813,7 @@ static bool get_hex_u32_le_checked(const char *src, size_t avail, uint32_t *out)
     return true;
 }
 
-static bool gdb_send_pkt(int fd, const char *payload)
+static bool gdb_send_pkt(sj_sock_t fd, const char *payload)
 {
     size_t len = strlen(payload);
     uint8_t csum = 0;
@@ -721,26 +821,25 @@ static bool gdb_send_pkt(int fd, const char *payload)
     char *frame = (char *)malloc(len + 8);
     if (!frame) return false;
     int flen = snprintf(frame, len + 8, "$%s#%02x", payload, (unsigned)csum);
-    bool ok = (flen > 0) && write_all_fd(fd, (const uint8_t *)frame, (size_t)flen);
+    bool ok = (flen > 0) && sj_sock_write_all(fd, (const uint8_t *)frame, (size_t)flen);
     free(frame);
     return ok;
 }
 
-static int gdb_recv_pkt(int fd, char *out, size_t cap, bool *out_ctrl_c)
+static int gdb_recv_pkt(sj_sock_t fd, char *out, size_t cap, bool *out_ctrl_c)
 {
     if (out_ctrl_c) *out_ctrl_c = false;
     while (!g_stop) {
         uint8_t ch = 0;
         while (!g_stop) {
-            struct pollfd pfd = { fd, POLLIN, 0 };
-            int pr = poll(&pfd, 1, 200);
+            int pr = sj_sock_poll_read(fd, 200);
             if (pr == 0) continue;
             if (pr < 0) {
-                if (errno == EINTR) continue;
+                if (sj_last_eintr()) continue;
                 return -1;
             }
-            ssize_t n = recv(fd, &ch, 1, 0);
-            if (n < 0 && errno == EINTR) continue;
+            int n = sj_sock_recv(fd, &ch, 1, 0);
+            if (n < 0 && sj_last_eintr()) continue;
             if (n <= 0) return -1;
             if (ch == 0x03U) {
                 if (out_ctrl_c) *out_ctrl_c = true;
@@ -754,7 +853,7 @@ static int gdb_recv_pkt(int fd, char *out, size_t cap, bool *out_ctrl_c)
         uint8_t sum      = 0;
         bool    overflow = false;
         while (!g_stop) {
-            if (!read_exact_fd(fd, &ch, 1, 5000)) return -1;
+            if (!read_exact_sock(fd, &ch, 1, 5000)) return -1;
             if (ch == '#') break;
             sum = (uint8_t)(sum + ch);
             if (pos + 1U < cap) out[pos++] = (char)ch;
@@ -762,16 +861,16 @@ static int gdb_recv_pkt(int fd, char *out, size_t cap, bool *out_ctrl_c)
         }
         out[pos] = '\0';
         uint8_t csum_hex[2];
-        if (!read_exact_fd(fd, csum_hex, 2, 2000)) return -1;
+        if (!read_exact_sock(fd, csum_hex, 2, 2000)) return -1;
         int hi = hex_nibble((char)csum_hex[0]);
         int lo = hex_nibble((char)csum_hex[1]);
         if (overflow || hi < 0 || lo < 0 || ((uint8_t)((hi << 4) | lo) != sum)) {
             uint8_t nack = '-';
-            if (!write_all_fd(fd, &nack, 1)) return -1;
+            if (!sj_sock_write_all(fd, &nack, 1)) return -1;
             continue;
         }
         uint8_t ack = '+';
-        if (!write_all_fd(fd, &ack, 1)) return -1;
+        if (!sj_sock_write_all(fd, &ack, 1)) return -1;
         return (int)pos;
     }
     return -1;
@@ -851,7 +950,7 @@ static void gdb_build_memmap_xml(const omni_sjtag_target_t *tgt, char *out, size
     }
 }
 
-static void gdb_send_xfer(int fd, const char *doc, const char *annex_off_len)
+static void gdb_send_xfer(sj_sock_t fd, const char *doc, const char *annex_off_len)
 {
     const char *colon = strchr(annex_off_len, ':');
     if (!colon) { gdb_send_pkt(fd, "E01"); return; }
@@ -871,7 +970,7 @@ static void gdb_send_xfer(int fd, const char *doc, const char *annex_off_len)
     free(out);
 }
 
-static void gdb_send_hex_text(int fd, const char *txt)
+static void gdb_send_hex_text(sj_sock_t fd, const char *txt)
 {
     static const char hx[] = "0123456789abcdef";
     size_t n = strlen(txt);
@@ -897,8 +996,8 @@ static int run_gdb_server(omni_sjtag_t *sj, uint16_t port, bool verbose)
     printf("[GDB] Attached target: %s (DPIDR=0x%08X, CPUID=0x%08X)\n",
            tgt.name, tgt.dpidr, tgt.cpuid);
 
-    int srv = make_tcp_listener(port);
-    if (srv < 0) { perror("gdb listen"); return 1; }
+    sj_sock_t srv = make_tcp_listener(port);
+    if (srv == SJ_INV_SOCK) { sj_print_sock_err("gdb listen"); return 1; }
     printf("[GDB] RSP server listening on 127.0.0.1:%u\n", port);
     printf("[GDB] Connect with: gdb-multiarch -ex \"target remote 127.0.0.1:%u\"\n", port);
     fflush(stdout);
@@ -908,12 +1007,11 @@ static int run_gdb_server(omni_sjtag_t *sj, uint16_t port, bool verbose)
 
     char pkt[4096];
     while (!g_stop) {
-        struct pollfd pfd = { srv, POLLIN, 0 };
-        if (poll(&pfd, 1, 200) <= 0) continue;
-        int cli = accept(srv, NULL, NULL);
-        if (cli < 0) continue;
+        if (sj_sock_poll_read(srv, 200) <= 0) continue;
+        sj_sock_t cli = accept(srv, NULL, NULL);
+        if (cli == SJ_INV_SOCK) continue;
         int one = 1;
-        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof(one));
         printf("[GDB] Client connected — halting target.\n");
         fflush(stdout);
         (void)omni_sjtag_cpu_halt(sj);
@@ -1089,14 +1187,13 @@ static int run_gdb_server(omni_sjtag_t *sj, uint16_t port, bool verbose)
                 bool stopped = false;
                 bool client_closed = false;
                 while (!g_stop && !stopped) {
-                    struct pollfd cp = { cli, POLLIN, 0 };
-                    int pr = poll(&cp, 1, 25);
+                    int pr = sj_sock_poll_read(cli, 25);
                     if (pr > 0) {
                         uint8_t b = 0;
-                        ssize_t r = recv(cli, &b, 1, MSG_PEEK);
+                        int r = sj_sock_recv(cli, &b, 1, MSG_PEEK);
                         if (r <= 0) { client_closed = true; stopped = true; break; }
                         if (b == 0x03U) {
-                            (void)recv(cli, &b, 1, 0); /* Consume Ctrl-C */
+                            (void)sj_sock_recv(cli, &b, 1, 0); /* Consume Ctrl-C */
                             (void)omni_sjtag_cpu_halt(sj);
                             gdb_send_pkt(cli, "S02");
                             stopped = true;
@@ -1108,7 +1205,7 @@ static int run_gdb_server(omni_sjtag_t *sj, uint16_t port, bool verbose)
                             stopped = true;
                             break;
                         }
-                        (void)recv(cli, &b, 1, 0); /* Discard stray '+'/'-' ack */
+                        (void)sj_sock_recv(cli, &b, 1, 0); /* Discard stray '+'/'-' ack */
                     }
                     bool halted = false;
                     if (omni_sjtag_cpu_is_halted(sj, &halted, NULL) == OMNI_OK && halted) {
@@ -1229,12 +1326,12 @@ static int run_gdb_server(omni_sjtag_t *sj, uint16_t port, bool verbose)
                 gdb_send_pkt(cli, "");
             }
         }
-        close(cli);
+        sj_close_sock(cli);
         printf("[GDB] Client disconnected.\n");
         fflush(stdout);
     }
 
-    close(srv);
+    sj_close_sock(srv);
     return 0;
 }
 
@@ -1272,7 +1369,15 @@ int main(int argc, char **argv)
 {
     signal(SIGINT,  on_sig);
     signal(SIGTERM, on_sig);
+#if defined(_WIN32) || defined(WIN32)
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        fprintf(stderr, "ERROR: WSAStartup failed\n");
+        return 1;
+    }
+#elif defined(__linux__) || defined(LINUX) || defined(__unix__) || defined(__APPLE__)
     signal(SIGPIPE, SIG_IGN);
+#endif
 
     const char *uri       = "zudp://192.168.0.8:15555";
     omni_sjtag_iface_t iface = OMNI_SJTAG_IFACE_SWD;
@@ -1290,8 +1395,8 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--target") == 0 && i + 1 < argc) { uri = argv[++i]; }
         else if (strcmp(argv[i], "--iface") == 0 && i + 1 < argc) {
             const char *s = argv[++i];
-            if (strcasecmp(s, "jtag") == 0) iface = OMNI_SJTAG_IFACE_JTAG;
-            else if (strcasecmp(s, "swd") == 0) iface = OMNI_SJTAG_IFACE_SWD;
+            if (sj_strcasecmp(s, "jtag") == 0) iface = OMNI_SJTAG_IFACE_JTAG;
+            else if (sj_strcasecmp(s, "swd") == 0) iface = OMNI_SJTAG_IFACE_SWD;
             else { fprintf(stderr, "ERROR: Invalid --iface '%s' (expected swd or jtag)\n", s); return 1; }
         }
         else if (strcmp(argv[i], "--freq") == 0 && i + 1 < argc) { freq_hz = (uint32_t)strtoul(argv[++i], NULL, 0); }
@@ -1404,7 +1509,7 @@ int main(int argc, char **argv)
             if (st == OMNI_OK) print_regs(&r);
             else ret = 2;
         } else if (strcmp(cmd, "reset") == 0) {
-            bool halt = (cmd_idx + 1 < argc && strcasecmp(argv[cmd_idx + 1], "halt") == 0);
+            bool halt = (cmd_idx + 1 < argc && sj_strcasecmp(argv[cmd_idx + 1], "halt") == 0);
             st = omni_sjtag_connect(&sj, false, NULL);
             if (st == OMNI_OK) st = omni_sjtag_cpu_reset(&sj, halt, false);
             printf("Reset (%s): %s\n", halt ? "halt" : "run", omni_status_str(st));
@@ -1446,5 +1551,8 @@ int main(int argc, char **argv)
 
     omni_sjtag_close(&sj);
     omni_disconnect(dev);
+#if defined(_WIN32) || defined(WIN32)
+    WSACleanup();
+#endif
     return ret;
 }
