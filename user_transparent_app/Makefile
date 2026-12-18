@@ -29,7 +29,7 @@ APP_DIRS := \
 	peripherals/rs485 \
 	peripherals/rs232
 
-.PHONY: all lib clean jtag-gui stm32-prog flir-gui serial-gui siggen-gui board-demo-gui $(APP_DIRS)
+.PHONY: all lib clean jtag-gui stm32-prog flir-gui serial-gui siggen-gui board-demo-gui udp-listener-gui $(APP_DIRS)
 
 all: lib $(APP_DIRS)
 
@@ -50,6 +50,9 @@ siggen-gui:
 
 board-demo-gui:
 	$(MAKE) -C board_demo_gui all
+
+udp-listener-gui:
+	$(MAKE) -C udp_broadcast_listener_gui all
 
 lib:
 	$(MAKE) -C $(LIB_ROOT) static
